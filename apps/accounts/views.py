@@ -1,17 +1,20 @@
 import os
+from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
+from django.db.models import ProtectedError
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from apps.activitylog.models import ActivityLog
 from apps.api_v2 import scopes as api_scopes
-from apps.api_v2.models import ApiKey
+from apps.api_v2 import mcp as mcp_service
+from apps.api_v2.models import ApiKey, McpConnection
 from apps.notifications import events as nev
 from apps.notifications.models import SlackNotificationSettings
 from apps.notifications.services import send_test_message
@@ -143,7 +146,12 @@ def user_delete(request, pk):
         return redirect("accounts:user_list")
 
     username = target.username
-    target.delete()
+    try:
+        target.delete()
+    except ProtectedError:
+        # Contact(개선·의견) 글/코멘트를 쓴 계정은 이력 보존을 위해 지울 수 없다.
+        messages.error(request, f"'{username}' 계정은 Contact(개선·의견) 이력이 있어 삭제할 수 없습니다. 비활성화를 사용해 주세요.")
+        return redirect("accounts:user_list")
     messages.info(request, f"'{username}' 계정을 삭제했습니다.")
     return redirect("accounts:user_list")
 
@@ -247,6 +255,7 @@ def _scope_options_for(user) -> list[tuple[str, str, bool]]:
         (api_scopes.RUNS_CONTROL, api_scopes.SCOPE_LABELS[api_scopes.RUNS_CONTROL], False),
         (api_scopes.EXPORT_READ, api_scopes.SCOPE_LABELS[api_scopes.EXPORT_READ], True),
         (api_scopes.OWNERS_MANAGE, api_scopes.SCOPE_LABELS[api_scopes.OWNERS_MANAGE], True),
+        (api_scopes.QS_MCP_ACCESS, api_scopes.SCOPE_LABELS[api_scopes.QS_MCP_ACCESS], True),
         (api_scopes.WILDCARD, api_scopes.SCOPE_LABELS[api_scopes.WILDCARD], True),
     ]
     return base
@@ -387,3 +396,109 @@ def api_key_admin_revoke(request, pk):
     )
     messages.success(request, f"'{key.user.username}' 의 키 '{key.name}' 을(를) 회수했습니다.")
     return redirect("accounts:api_key_admin_list")
+
+
+# ---------------------------------------------------------------------------
+# AI Connect (MCP) — QPE Admin(`is_admin`) 전용
+# - /accounts/mcp/         → 화면 (켜기/끄기 · 설치 명령 만들기 · 진행 단계)
+# - /accounts/mcp/toggle/  → 켜기/끄기 (POST enabled=1/0)
+# - /accounts/mcp/setup/   → 1회용 설치 토큰 생성 + 같은 페이지 직접 렌더 (평문 토큰은 이 응답에서만 노출)
+# - /accounts/mcp/status/  → 진행 단계 JSON (화면이 3초 폴링)
+# 항상 request.user 의 연결만 다룬다. 비-admin: 페이지=대시보드 리다이렉트, status=JSON 403 role_denied, POST=403.
+# (RolePermissionMiddleware 는 비-admin POST 를 먼저 막고, 이 가드는 한 번 더 막는 이중 방어.)
+# ---------------------------------------------------------------------------
+
+def _mcp_admin_only(view):
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_admin:
+            if request.method == "POST":
+                raise PermissionDenied("AI Connect(MCP)는 QPE Admin 만 사용할 수 있습니다.")
+            if request.path_info.rstrip("/").endswith("/status"):
+                return JsonResponse(
+                    {"error": {"code": "role_denied", "message": "QPE Admin 전용입니다."}}, status=403)
+            if request.headers.get("x-requested-with") != "XMLHttpRequest":
+                messages.error(request, "AI Connect(MCP)는 QPE Admin 만 사용할 수 있습니다.")
+            return redirect("dashboard:index")
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def _mcp_context(request, conn, setup_commands=None):
+    user = request.user
+    key = conn.api_key if conn is not None and conn.api_key_id else None
+    return {
+        "conn": conn,
+        "enabled": bool(conn and conn.enabled),
+        "key": key,
+        # 키 상태(active/revoked/expired/none) 와 롤 변경으로 인한 권한 불일치 — 화면 경고 배너용
+        "key_state": mcp_service.key_state(key),
+        "scope_drift": mcp_service.scope_drift(user, key),
+        "role_label": user.get_role_display(),
+        "scope_rows": mcp_service.scope_rows_for_user(user),
+        "tool_groups": mcp_service.tool_groups_for_user(user),
+        "setup_commands": setup_commands,
+        "token_ttl_minutes": mcp_service.SETUP_TOKEN_TTL_MINUTES,
+        "steps": mcp_service.build_steps(conn),
+        "base_url": settings.CI_API_BASE,
+    }
+
+
+@login_required
+@_mcp_admin_only
+def mcp_connect(request):
+    conn = McpConnection.objects.filter(user=request.user).select_related("api_key").first()
+    return render(request, "accounts/mcp_connect.html", _mcp_context(request, conn))
+
+
+@login_required
+@require_POST
+@_mcp_admin_only
+def mcp_toggle(request):
+    conn = mcp_service.get_or_create_connection(request.user)
+    want = (request.POST.get("enabled") or "").strip().lower() in ("1", "true", "on", "yes")
+    if want:
+        if not conn.enabled:
+            mcp_service.enable(conn)
+            messages.success(request, "AI Connect (MCP) 를 켰습니다. [설치 명령 만들기] 로 PC 에 연결하세요.")
+    else:
+        if conn.enabled:
+            mcp_service.disable(conn)
+            messages.success(request, "AI Connect (MCP) 를 껐습니다. 발급된 MCP 키가 회수되었습니다.")
+    return redirect("accounts:mcp_connect")
+
+
+@login_required
+@require_POST
+@_mcp_admin_only
+def mcp_setup_create(request):
+    conn = mcp_service.get_or_create_connection(request.user)
+    if not conn.enabled:
+        messages.error(request, "먼저 AI Connect (MCP) 를 켜세요.")
+        return redirect("accounts:mcp_connect")
+    token = mcp_service.create_setup_token(conn)  # 평문 — 이 응답 렌더에만 사용, 세션/DB 저장 금지
+    commands = mcp_service.setup_commands(settings.CI_API_BASE, token)
+    conn.refresh_from_db()
+    response = render(request, "accounts/mcp_connect.html", _mcp_context(request, conn, commands))
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+@login_required
+@_mcp_admin_only
+def mcp_status(request):
+    conn = McpConnection.objects.filter(user=request.user).select_related("api_key").first()
+    steps = [
+        {"key": s["key"], "done": s["done"], "at": s["at"].isoformat() if s["at"] else None, "detail": s["detail"]}
+        for s in mcp_service.build_steps(conn)
+    ]
+    last_used = conn.api_key.last_used_at if conn is not None and conn.api_key_id else None
+    response = JsonResponse({
+        "enabled": bool(conn and conn.enabled),
+        "key_state": mcp_service.key_state(conn.api_key if conn is not None and conn.api_key_id else None),
+        "steps": steps,
+        "last_used_at": last_used.isoformat() if last_used else None,
+    })
+    response["Cache-Control"] = "no-store"
+    return response

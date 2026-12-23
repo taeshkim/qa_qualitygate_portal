@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load url_filters %}
+{% load url_filters static %}
 
 {% block title %}Error Log - {{ job_run.job.job_name }} #{{ job_run.jenkins_build_number }}{% endblock %}
 
@@ -23,16 +23,16 @@
             <span class="status-badge status-pass">SUCCESS</span>
             {% elif job_run.status == "failure" or job_run.status == "aborted" %}
                 {% if job_run.verdict == "skip" %}
-                <span class="status-badge status-na" title="Slack Triage — 자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">⏭️ SKIP</span>
+                <span class="status-badge no-icon status-na" title="Slack Triage — 자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">⏭️ SKIP</span>
                 {% elif job_run.verdict == "failure" %}
-                <span class="status-badge status-fail" title="Slack Triage — 실제 장애로 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">🔴 FAILURE</span>
+                <span class="status-badge no-icon status-fail" title="Slack Triage — 실제 장애로 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">🔴 FAILURE</span>
                 {% elif job_run.status == "aborted" %}
                 <span class="status-badge status-na">ABORTED</span>
                 {% else %}
                 <span class="status-badge status-fail" title="미분류 — Slack Failure/Skip 버튼으로 분류 대기">FAIL</span>
                 {% endif %}
             {% else %}
-            <span class="status-badge status-running">{{ job_run.status|upper }}</span>
+            <span class="status-badge no-icon status-running">{{ job_run.status|upper }}</span>
             {% endif %}
         </div>
         <div><strong>Suite:</strong>
@@ -54,6 +54,104 @@
         </div>
     </div>
 </div>
+
+{# ── 실패 스텝별 판정 — 스텝 행이 있을 때만 (없으면 기존 Job 단위 표기 유지) ── #}
+{% with steps=job_run.failed_steps.all stat=job_run.step_stat %}
+{% if steps %}
+<div class="card" style="margin-bottom:16px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 class="card-title" style="margin:0">
+            <i class="fas fa-list-check"></i> 실패 스텝 판정
+            <span class="text-muted" style="font-size:0.72em;font-weight:normal">(실패 스텝 1건 = 판정 1건)</span>
+        </h2>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:0.86em">
+            {% include "suites/_step_verdict_badges.html" with steps=steps %}
+            {% if stat %}
+            <span class="text-muted">
+                통과 <strong>{{ stat.passed }}</strong> · 실패 <strong>{{ stat.failed }}</strong> · BLOCKED(선행실패) <strong>{{ stat.blocked }}</strong>
+            </span>
+            {% endif %}
+        </div>
+    </div>
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th style="width:40px">#</th>
+                    <th>실패 스텝</th>
+                    <th>판정</th>
+                    <th style="text-align:right">판정 변경</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for st in steps %}
+                <tr>
+                    <td class="mono text-muted">{{ forloop.counter }}</td>
+                    <td>
+                        <strong>{{ st.name }}</strong>
+                        {% if st.recur %}
+                        <div style="margin-top:4px">{% include "suites/_recur_badge.html" with recur=st.recur %}</div>
+                        {% include "suites/_recur_prev.html" with recur=st.recur as_details=True %}
+                        {% endif %}
+                        {% if st.url %}<div class="mono text-muted" style="font-size:0.78rem;word-break:break-all">{{ st.url }}</div>{% endif %}
+                    </td>
+                    <td>
+                        {% if st.verdict == "failure" %}
+                        <span class="status-badge no-icon status-fail" title="실제 장애로 판정{% if st.triaged_by %} · {{ st.triaged_by }}{% endif %}{% if st.triaged_at %} · {{ st.triaged_at|date:'m-d H:i' }}{% endif %} · 사유: {{ st.reason|default:'사유 미기재' }}">🔴 장애</span>
+                        <div style="max-width:280px;margin-top:2px;font-size:0.8125rem;line-height:1.4;white-space:normal;word-break:break-word">
+                            <div><strong>사유</strong> {% if st.reason %}{{ st.reason }}{% else %}<span class="text-muted">사유 미기재</span>{% endif %}</div>
+                        </div>
+                        {% elif st.verdict == "skip" %}
+                        <span class="status-badge no-icon status-na" title="자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip{% if st.triaged_by %} · {{ st.triaged_by }}{% endif %}{% if st.triaged_at %} · {{ st.triaged_at|date:'m-d H:i' }}{% endif %} · 원인: {{ st.reason|default:'-' }} · 조치사항: {{ st.action|default:'조치 미기재' }}">⏭️ SKIP</span>
+                        <div style="max-width:280px;margin-top:2px;font-size:0.8125rem;line-height:1.4;white-space:normal;word-break:break-word">
+                            <div><strong>원인</strong> {% if st.reason %}{{ st.reason }}{% else %}<span class="text-muted">-</span>{% endif %}</div>
+                            <div><strong>조치</strong> {% if st.action %}{{ st.action }}{% else %}<span class="text-muted">조치 미기재</span>{% endif %}</div>
+                        </div>
+                        {% else %}
+                        <span class="status-badge status-fail" style="opacity:.75" title="미분류 — 판정 대기">미분류</span>
+                        {% endif %}
+                    </td>
+                    <td style="text-align:right;white-space:nowrap">
+                        {% if user.can_write %}
+                        {% if job_run.status == "failure" %}
+                        <form action="{% url 'suites:job_step_triage' job_run.pk st.seq %}" method="post" style="display:inline"
+                              data-skip-target="{{ st.name }}" onsubmit="return qgFailureReason(this, event);">
+                            {% csrf_token %}
+                            <input type="hidden" name="verdict" value="failure">
+                            <input type="hidden" name="reason" value="">
+                            <input type="hidden" name="next" value="job_detail">
+                            <button type="submit" class="btn btn-sm btn-danger"{% if st.verdict == "failure" %} disabled{% endif %}>🔴 장애</button>
+                        </form>
+                        <form action="{% url 'suites:job_step_triage' job_run.pk st.seq %}" method="post" style="display:inline"
+                              data-skip-target="{{ st.name }}" onsubmit="return qgSkipReason(this, event);">
+                            {% csrf_token %}
+                            <input type="hidden" name="verdict" value="skip">
+                            <input type="hidden" name="reason" value="">
+                            <input type="hidden" name="action" value="">
+                            <input type="hidden" name="next" value="job_detail">
+                            <button type="submit" class="btn btn-sm btn-secondary"{% if st.verdict == "skip" %} disabled{% endif %}>⏭️ Skip</button>
+                        </form>
+                        {% else %}
+                        <span class="text-muted" style="font-size:0.82em">판정 대상 아님</span>
+                        {% endif %}
+                        {% else %}
+                        <span class="text-muted" style="font-size:0.82em">권한 없음</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% elif stat %}
+<div class="card" style="margin-bottom:16px">
+    <span class="text-muted" style="font-size:0.88em">
+        스텝 요약 — 통과 <strong>{{ stat.passed }}</strong> · 실패 <strong>{{ stat.failed }}</strong> · BLOCKED(선행실패) <strong>{{ stat.blocked }}</strong>
+    </span>
+</div>
+{% endif %}
+{% endwith %}
 
 {% if matched_urls %}
 <div class="card" style="margin-bottom:16px">
@@ -170,4 +268,8 @@
 </div>
 
 {% if owner_form %}{% include "accounts/_api_owner_modal.html" %}{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if user.can_write %}<script src="{% static 'js/skip_triage.js' %}?v=20261222a"></script>{% endif %}
 {% endblock %}

@@ -70,7 +70,7 @@
                             {% elif run.is_cancelled %}
                             <span class="status-badge status-na">CANCELLED</span>
                             {% else %}
-                            <span class="status-badge status-running">{{ run.status_display }}</span>
+                            <span class="status-badge no-icon status-running">{{ run.status_display }}</span>
                             {% endif %}
                         {% else %}
                             <span class="text-muted">-</span>

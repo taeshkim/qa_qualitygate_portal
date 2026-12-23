@@ -67,7 +67,7 @@
                         {% elif run.result == "FAIL" %}
                         <span class="status-badge status-fail">FAIL</span>
                         {% else %}
-                        <span class="status-badge status-running">{{ run.result }}</span>
+                        <span class="status-badge no-icon status-running">{{ run.result }}</span>
                         {% endif %}
                     </td>
                     <td>{{ run.api_test_result|default:"-" }}</td>

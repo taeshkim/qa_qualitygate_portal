@@ -2149,3 +2149,29 @@ class UiAutomationOwnersTests(TestCase):
         c.force_login(self._admin())
         resp = c.get("/accounts/api-owners/ui/save/")
         self.assertEqual(resp.status_code, 405)
+
+
+class TapClientApiRootTests(TestCase):
+    """TapClient 베이스 주소 → 요청 URL — 게이트웨이 `/tap/ci-api` 와 직접 호출(`/api/v2`) 모두 지원."""
+
+    def _url(self, base):
+        from unittest import mock
+
+        from apps.integrations.tapilot import TapClient
+
+        client = TapClient(base_url=base, api_key="tap_x")
+        with mock.patch("apps.integrations.tapilot.requests.request") as req:
+            req.return_value.status_code = 200
+            client._request("GET", "/suites/")
+        return req.call_args.args[1]
+
+    def test_gateway_ci_api_base_used_as_is(self):
+        self.assertEqual(self._url("https://qw.jkintra.net/tap/ci-api/"),
+                         "https://qw.jkintra.net/tap/ci-api/suites/")
+
+    def test_plain_host_gets_api_v2(self):
+        self.assertEqual(self._url("http://127.0.0.1:8602"), "http://127.0.0.1:8602/api/v2/suites/")
+
+    def test_explicit_api_v2_base_not_doubled(self):
+        self.assertEqual(self._url("https://tapilot.jkintra.net/api/v2"),
+                         "https://tapilot.jkintra.net/api/v2/suites/")

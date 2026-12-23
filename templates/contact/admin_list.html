@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block title %}Contact 처리 - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}{% include "contact/_styles.html" %}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>관리자</h1>
+</div>
+
+{% include "accounts/_admin_tabs.html" with admin_active_tab="contact" %}
+
+<p class="ct-notice">사용자가 접수한 개선·의견입니다. 기본은 처리해야 할 건(접수 + 처리 중)만 보여 줍니다. 행을 누르면 처리 화면으로 이동합니다.</p>
+
+
+<div class="ct-pills">
+    <a class="ct-pill{% if f_status == 'unhandled' %} active{% endif %}" href="?status=unhandled{% if f_category %}&category={{ f_category|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">미처리 <span class="n">{{ counts.unhandled }}</span></a>
+    <a class="ct-pill{% if f_status == 'received' %} active{% endif %}" href="?status=received{% if f_category %}&category={{ f_category|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">접수 <span class="n">{{ counts.received }}</span></a>
+    <a class="ct-pill{% if f_status == 'in_progress' %} active{% endif %}" href="?status=in_progress{% if f_category %}&category={{ f_category|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">처리 중 <span class="n">{{ counts.in_progress }}</span></a>
+    <a class="ct-pill{% if f_status == 'done' %} active{% endif %}" href="?status=done{% if f_category %}&category={{ f_category|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">처리 완료 <span class="n">{{ counts.done }}</span></a>
+    <a class="ct-pill{% if f_status == 'declined' %} active{% endif %}" href="?status=declined{% if f_category %}&category={{ f_category|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">반려 <span class="n">{{ counts.declined }}</span></a>
+    <a class="ct-pill{% if f_status == 'all' %} active{% endif %}" href="?status=all{% if f_category %}&category={{ f_category|urlencode }}{% endif %}{% if q %}&q={{ q|urlencode }}{% endif %}">전체 <span class="n">{{ counts.all }}</span></a>
+</div>
+
+<form method="get" class="card ct-filter" style="padding:12px 14px;margin-bottom:16px">
+    <input type="hidden" name="status" value="{{ f_status }}">
+    <select name="category" class="form-input" style="width:auto;min-width:160px" aria-label="분류 필터" onchange="this.form.submit()">
+        <option value="">모든 분류</option>
+        {% for code, label in categories %}
+        <option value="{{ code }}" {% if f_category == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <input type="search" name="q" value="{{ q }}" class="form-input" style="flex:1 1 220px;width:auto;min-width:0"
+           placeholder="제목·내용·작성자 이름/이메일 검색" aria-label="검색">
+    <button type="submit" class="btn btn-primary"><i class="fas fa-search"></i> 검색</button>
+    {% if q or f_category %}
+    <a href="?status={{ f_status }}" class="btn btn-secondary">초기화</a>
+    {% endif %}
+</form>
+
+<div class="card">
+    {% if items %}
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>번호</th>
+                    <th>분류</th>
+                    <th>제목</th>
+                    <th>작성자</th>
+                    <th>상태</th>
+                    <th>접수일</th>
+                    <th>처리일</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                <tr class="ct-row-link" data-href="{% url 'contact:admin_detail' item.pk %}">
+                    <td class="ct-num">#{{ item.id }}</td>
+                    <td class="ct-nowrap">{{ item.get_category_display }}</td>
+                    <td class="ct-title"><a href="{% url 'contact:admin_detail' item.pk %}">{{ item.title }}</a>{% if item.is_edited %}<span class="ct-edited">수정됨</span>{% endif %}</td>
+                    <td>{{ item.author_name }} <span class="text-muted" style="font-size:0.8rem">({{ item.author.email }})</span></td>
+                    <td>{% include "contact/_status_badge.html" %}</td>
+                    <td class="ct-nowrap">{{ item.created_at|date:"Y-m-d H:i" }}</td>
+                    <td class="ct-nowrap">{{ item.handled_at|date:"Y-m-d H:i"|default:"-" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="text-muted" style="margin:10px 0 0;font-size:0.82rem">
+        {{ total_count }}건{% if pg.num_pages > 1 %} 중 {{ pg.start }}~{{ pg.end }}번째 ({{ pg.page }} / {{ pg.num_pages }} 페이지){% endif %}
+    </p>
+    {% include "contact/_pagination.html" %}
+    {% else %}
+    <p class="text-muted" style="margin:0">{% if f_status == 'unhandled' and not q and not f_category %}처리할 개선·의견이 없습니다.{% else %}조건에 맞는 개선·의견이 없습니다.{% endif %}</p>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('tr.ct-row-link[data-href]').forEach(function (tr) {
+    tr.addEventListener('click', function (e) {
+        if (e.target.closest('a')) return;
+        window.location.href = tr.getAttribute('data-href');
+    });
+});
+</script>
+{% endblock %}

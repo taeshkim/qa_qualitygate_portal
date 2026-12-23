@@ -1,0 +1,2 @@
+{# «조치 후 재발생» 배지 — recur: apps/suites/recurrence.py info(reason/action/triaged_at/triaged_by). 아이콘+텍스트(색에만 의존 X) #}
+{% if recur %}<span class="recur-badge" title="이미 조치한 건이 조치일 다음 날 이후 다시 발생 — {{ recur.triaged_at|date:'m-d' }}{% if recur.triaged_by %} {{ recur.triaged_by }}{% endif %} 조치 · 원인: {{ recur.reason }} · 조치사항: {{ recur.action }}"><i class="fas fa-rotate-right" aria-hidden="true"></i> 조치 후 재발생</span>{% endif %}

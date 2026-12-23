@@ -2,7 +2,7 @@
 
 PRD §4.3 — 단순 문자열 리스트. 와일드카드 `*` 는 admin 전용.
 
-`export:read` (서버 이관용 DB 스냅샷 내보내기), `owners:manage` (담당자 관리) 는 **명시 부여 전용** 스코프다 —
+`export:read` (서버 이관용 DB 스냅샷 내보내기), `owners:manage` (담당자 관리), `qs:mcp-access` (QS 서버 전용 권한 조회) 는 **명시 부여 전용** 스코프다 —
 와일드카드 `*` 가 포함하지 않는다. 또한 키 소유자가 admin 일 때만 동작한다
 (`permissions.ExportPermission` / `OwnersManagePermission`).
 """
@@ -13,13 +13,14 @@ RUNS_TRIGGER = "runs:trigger"
 RUNS_CONTROL = "runs:control"
 EXPORT_READ = "export:read"
 OWNERS_MANAGE = "owners:manage"
+QS_MCP_ACCESS = "qs:mcp-access"
 WILDCARD = "*"
 
 ALL_SCOPES = (META_READ, RUNS_READ, RUNS_TRIGGER, RUNS_CONTROL)
 
 # 와일드카드 `*` 로 암묵 부여되지 않고 키에 명시적으로 들어 있어야 하는 스코프.
 # (ALL_SCOPES 에는 넣지 않는다 — /me/ available_scopes 로 일반 키 사용자에게 노출하지 않음.)
-EXPLICIT_ONLY_SCOPES = (EXPORT_READ, OWNERS_MANAGE)
+EXPLICIT_ONLY_SCOPES = (EXPORT_READ, OWNERS_MANAGE, QS_MCP_ACCESS)
 
 SCOPE_LABELS = {
     META_READ: "메타 조회 (folder/subfolder/gate/suite/job 목록, 파라미터 스키마)",
@@ -28,6 +29,7 @@ SCOPE_LABELS = {
     RUNS_CONTROL: "Run 제어 (취소 / 재실행 / Argo CD 재시도)",
     EXPORT_READ: "데이터 내보내기 (DB 스냅샷 생성/다운로드 — admin 전용, 서버 이관용. config/.env/secrets 제외)",
     OWNERS_MANAGE: "담당자 관리 (API 엔드포인트 담당자 조회/등록/수정/삭제 — admin 전용, 명시 부여 필요)",
+    QS_MCP_ACCESS: "QS 권한 조회 (QS 서버 전용 — admin 전용, 명시 부여 필요. 이 스코프만 가진 키로 /ci-api/integration/mcp-access 만 호출 가능)",
     WILDCARD: "전체 (admin 전용, 향후 추가 스코프 포함 — export:read·owners:manage 는 제외, 명시 부여 필요)",
 }
 

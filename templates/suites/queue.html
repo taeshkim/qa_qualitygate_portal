@@ -1,19 +1,50 @@
 {% extends "base.html" %}
 
-{% block title %}Queue - Quality Gate Portal{% endblock %}
+{% block title %}Execution Queue - Quality Gate Portal{% endblock %}
 
 {% block content %}
+<style>
+    .queue-statusbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; font-size: 0.85rem; color: var(--gray-500); }
+    .queue-statusbar #queue-updated { color: var(--gray-700); font-weight: 600; }
+    .queue-error { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--danger); background: rgba(220,38,38,.08); color: var(--danger); font-size: 0.85rem; font-weight: 600; }
+    .queue-summary { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 0 0 12px; }
+    .queue-sum-item { display: flex; align-items: baseline; gap: 8px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+    .queue-sum-label { font-size: 0.85rem; color: var(--gray-500); }
+    .queue-sum-num { font-size: 1.15rem; color: var(--gray-700); }
+    .queue-wait { margin-top: 4px; font-size: 0.85rem; color: var(--gray-500); }
+    .btn-outline-danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+    .btn-outline-danger:hover { background: var(--btn-danger-bg); border-color: var(--btn-danger-bg); color: #fff; }
+    .btn-outline-danger:active { background: var(--btn-danger-hover); border-color: var(--btn-danger-hover); }
+    .stop-all-dialog { margin: auto; /* 전역 `* {margin:0}` 리셋이 <dialog> 의 UA margin:auto(가운데 정렬)를 지운다 */ border: 1px solid var(--border); border-radius: 10px; padding: 0; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); background: var(--surface); color: var(--gray-700); box-shadow: 0 20px 50px rgba(0,0,0,.35); }
+    .stop-all-dialog::backdrop { background: rgba(15,23,42,.55); }
+    .stop-all-dialog form { margin: 0; display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+    .stop-all-head { padding: 16px 20px 8px; }
+    .stop-all-head h2 { margin: 0; font-size: 1.1rem; color: var(--danger); }
+    .stop-all-body { padding: 4px 20px 12px; overflow-y: auto; font-size: 0.9rem; }
+    .stop-all-summary { font-weight: 600; margin: 4px 0 10px; }
+    .stop-all-group { margin: 8px 0; }
+    .stop-all-group h3 { margin: 0 0 2px; font-size: 0.85rem; }
+    .stop-all-group ul { margin: 0; padding-left: 20px; font-size: 0.85rem; }
+    .stop-all-group .stop-all-more, .stop-all-group .stop-all-none { color: var(--gray-500); font-size: 0.85rem; }
+    .stop-all-note { margin: 10px 0 0; font-size: 0.8rem; color: var(--gray-500); }
+    .stop-all-empty { color: var(--gray-500); }
+    .stop-all-warn { margin: 10px 0 0; padding: 8px 10px; border-left: 3px solid var(--danger); background: rgba(220,38,38,.08); font-size: 0.85rem; }
+    .stop-all-foot { padding: 12px 20px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); }
+</style>
+<noscript>
+<style>
+    #stop-all-open, #stop-all-cancel { display: none; }
+    #stop-all-dialog { display: block; position: static; margin: 0 0 16px; width: auto; }
+</style>
+</noscript>
 <div class="page-header">
     <h1>Execution Queue</h1>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-        {% if queue_data and user.can_write %}
-        <form method="post" action="{% url 'suites:queue_stop_all' %}"
-              onsubmit="return confirm('현재 실행 중인 모든 Reliability 스케줄과 Suite Run / Jenkins 빌드를 강제 중단합니다. 계속할까요?');">
-            {% csrf_token %}
-            <button type="submit" class="btn btn-danger">
-                <i class="fas fa-stop-circle"></i> Stop All
-            </button>
-        </form>
+        {% if user.can_write %}
+        <button type="button" class="btn btn-sm btn-outline-danger" id="stop-all-open"
+                aria-haspopup="dialog" aria-controls="stop-all-dialog">
+            <i class="fas fa-stop-circle"></i> Stop All
+        </button>
         {% endif %}
         <a href="{% url 'suites:suite_list' %}" class="btn btn-secondary">
             <i class="fas fa-arrow-left"></i> Suites
@@ -21,87 +52,167 @@
     </div>
 </div>
 
-{% if queue_data %}
-{% for item in queue_data %}
-<div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
-        <h2 class="card-title" style="margin-bottom:0">
-            <a href="{% url 'suites:run_detail' item.run.pk %}">{{ item.run.suite.name }}</a>
-        </h2>
-        <div style="display:flex;gap:8px;font-size:0.85rem">
-            <span class="status-badge status-pass" title="Done">{{ item.done_count }}</span>
-            <span class="status-badge status-running" title="Running">{{ item.running_count }}</span>
-            <span class="status-badge status-na" title="Pending">{{ item.pending_count }}</span>
+<div class="queue-statusbar">
+    <span id="queue-updated" role="status" aria-live="polite" aria-atomic="true">마지막 갱신 {{ fetched_at|date:"H:i:s" }} KST</span>
+    <span class="queue-auto">· 10초마다 자동 갱신 (탭이 숨겨지거나 Stop All 창이 열려 있으면 일시 중지)</span>
+    <button type="button" class="btn btn-sm btn-secondary" id="queue-refresh"
+            hx-get="{% url 'suites:queue' %}" hx-target="#queue-live" hx-swap="innerHTML"
+            hx-sync="#queue-live:drop" hx-request='{"timeout":15000}'>
+        <i class="fas fa-sync-alt"></i> 새로고침
+    </button>
+    <noscript><a href="{% url 'suites:queue' %}" class="btn btn-sm btn-secondary">새로고침</a></noscript>
+</div>
+<div id="queue-error" class="queue-error" role="alert" hidden></div>
+
+<div id="queue-live"
+     hx-get="{% url 'suites:queue' %}"
+     hx-trigger="every 10s, queue:refresh"
+     hx-swap="innerHTML"
+     hx-sync="this:drop" hx-request='{"timeout":15000}'>
+    {% include "suites/_queue_list.html" %}
+</div>
+
+{% if user.can_write %}
+<dialog id="stop-all-dialog" class="stop-all-dialog" role="alertdialog"
+        aria-labelledby="stop-all-title" aria-describedby="stop-all-desc">
+    <form method="post" action="{% url 'suites:queue_stop_all' %}">
+        {% csrf_token %}
+        <div class="stop-all-head">
+            <h2 id="stop-all-title">모든 실행을 강제 중단합니다</h2>
         </div>
-    </div>
-
-    <div class="table-wrapper">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>#</th>
-                    <th>Job</th>
-                    <th>Status</th>
-                    <th>Stage</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for jr in item.job_runs %}
-                <tr>
-                    <td>{{ forloop.counter }}</td>
-                    <td>{{ jr.job.job_name }}</td>
-                    <td>
-                        {% if jr.status == "success" %}
-                        <span class="status-badge status-pass">SUCCESS</span>
-                        {% elif jr.status == "failure" %}
-                        <span class="status-badge status-fail">FAILURE</span>
-                        {% elif jr.status == "running" %}
-                        <span class="status-badge status-running">Running</span>
-                        {% elif jr.status == "queued" %}
-                        <span class="status-badge status-running">Queued</span>
-                        {% elif jr.status == "waiting" %}
-                        <span class="status-badge status-na" title="실행 지연 대기 — 설정된 지연시간 경과 후 자동 실행">지연 대기</span>
-                        {% else %}
-                        <span class="status-badge status-na">Waiting</span>
-                        {% endif %}
-                    </td>
-                    <td>
-                        {% if jr.display_stages_json %}
-                        <div class="stage-pipeline">
-                            {# dot 은 카운트와 동일하게 display_stages_json(NOT_EXECUTED 제외) 순회 — 동그라미 갯수 = Y 일치 #}
-                            {% for stage in jr.display_stages_json %}
-                            <span class="stage-dot stage-{{ stage.status|lower }}"
-                                  title="{{ forloop.counter }}. {{ stage.name }}"></span>
-                            {% endfor %}
-                        </div>
-                        <div class="stage-current">
-                            <span class="stage-count">{{ jr.stages_current_number }}/{{ jr.stages_total }}</span>
-                            {% if jr.current_stage %}{{ jr.current_stage }}{% endif %}
-                        </div>
-                        {% elif jr.status == "pending" %}
-                        <span class="text-muted">Waiting for slot...</span>
-                        {% elif jr.status == "waiting" %}
-                        <span class="text-muted">지연 대기...</span>
-                        {% else %}
-                        -
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    <div style="margin-top:8px;font-size:0.8rem;color:var(--gray-500)">
-        Started {{ item.run.started_at|date:"m/d H:i:s" }}
-        by {{ item.run.triggered_by|default:"system" }}
-    </div>
-</div>
-{% endfor %}
-
-{% else %}
-<div class="card">
-    <p class="text-center text-muted">대기 중인 실행이 없습니다.</p>
-</div>
+        <div class="stop-all-body" id="stop-all-desc">
+            <div id="stop-all-live">{% include "suites/_stop_all_body.html" %}</div>
+            <p class="stop-all-warn">
+                진행 중인 Jenkins 빌드를 강제로 중단하며 <strong>복구할 수 없습니다.</strong>
+                화면에 보이는 Run 외에 Reliability 스케줄과 고아 Run 도 함께 중단됩니다
+                (스케줄에 속한 Suite Run 은 스케줄 중단 시 함께 정리됩니다).
+            </p>
+            <p class="stop-all-note" id="stop-all-note">열린 시점 기준 — 실제 중단은 제출 시점의 대상입니다.</p>
+        </div>
+        <div class="stop-all-foot">
+            <button type="button" class="btn btn-secondary" id="stop-all-cancel" autofocus>취소</button>
+            <button type="submit" class="btn btn-danger" id="stop-all-submit"{% if stop_all.total == 0 %} disabled{% endif %}>
+                <i class="fas fa-stop-circle"></i> <span id="stop-all-submit-label">{% if stop_all.total == 0 %}대상 없음{% else %}{{ stop_all.total }}건 강제 중단{% endif %}</span>
+            </button>
+        </div>
+    </form>
+</dialog>
+<script>
+(function () {
+    var dlg = document.getElementById('stop-all-dialog');
+    var open = document.getElementById('stop-all-open');
+    if (!dlg || !open || typeof dlg.showModal !== 'function') {
+        // <dialog> 미지원 — 트리거 버튼을 숨기지 않고 구형 confirm 으로 폴백
+        if (open && dlg) {
+            open.addEventListener('click', function () {
+                if (confirm('모든 Reliability 스케줄·Suite Run·고아 Run 을 강제 중단합니다. 계속할까요?')) {
+                    dlg.querySelector('form').submit();
+                }
+            });
+        }
+        return;
+    }
+    var previewUrl = "{% url 'suites:queue' %}?stop_all_preview=1";
+    var opening = false;
+    function applyPreview(html) {
+        var live = document.getElementById('stop-all-live');
+        live.innerHTML = html;
+        var data = document.getElementById('stop-all-data');
+        var total = data ? parseInt(data.dataset.total, 10) : NaN;
+        var btn = document.getElementById('stop-all-submit');
+        var lbl = document.getElementById('stop-all-submit-label');
+        if (!btn || !lbl || isNaN(total)) return;
+        btn.disabled = total === 0;
+        lbl.textContent = total === 0 ? '대상 없음' : total + '건 강제 중단';
+    }
+    function showDialog() {
+        if (!dlg.open) dlg.showModal();
+        var c = document.getElementById('stop-all-cancel');
+        if (c) c.focus();
+    }
+    // 열기 직전에 최신 대상을 다시 가져온다(페이지 로드/자동 갱신 이후 바뀌었을 수 있음).
+    // 실패·시간초과면 로드 시점 값 그대로 연다 — 모달에 «열린 시점 기준» 문구가 항상 있다.
+    open.addEventListener('click', function () {
+        if (opening) return;
+        opening = true;
+        var note0 = document.getElementById('stop-all-note');
+        if (note0) note0.textContent = '열린 시점 기준 — 실제 중단은 제출 시점의 대상입니다.';
+        var ctl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 5000);
+        fetch(previewUrl, {credentials: 'same-origin', cache: 'no-store', signal: ctl ? ctl.signal : undefined,
+                           headers: {'X-Requested-With': 'XMLHttpRequest'}})
+            .then(function (r) { return r.ok ? r.text() : Promise.reject(r.status); })
+            .then(function (html) {
+                if (html.indexOf('id="stop-all-data"') === -1) return Promise.reject('bad');
+                applyPreview(html);
+            })
+            .catch(function () {
+                var n = document.getElementById('stop-all-note');
+                if (n) n.textContent = '최신 건수를 불러오지 못해 페이지 로드 시점 값을 표시합니다 — 열린 시점 기준, 실제 중단은 제출 시점의 대상입니다.';
+            })
+            .then(function () { clearTimeout(timer); opening = false; showDialog(); });
+    });
+    document.getElementById('stop-all-cancel').addEventListener('click', function () { dlg.close(); });
+    // 중복 제출 방지 — Jenkins 동기 호출로 응답이 느릴 수 있다
+    dlg.querySelector('form').addEventListener('submit', function () {
+        var b = dlg.querySelector('button[type=submit]');
+        if (b) { b.disabled = true; b.textContent = '중단 중…'; }
+    });
+    // 배경(backdrop) 클릭으로 닫기 — 다이얼로그 박스 밖 좌표일 때만
+    dlg.addEventListener('click', function (e) {
+        if (e.target !== dlg) return;  // 내부 버튼(키보드 Enter/Space 포함)에서 온 click 은 무시
+        var r = dlg.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dlg.close();
+    });
+})();
+</script>
 {% endif %}
+<script>
+/* Queue 자동 갱신 — htmx 가 #queue-live 만 10초마다 교체. 탭 숨김/Stop All 모달 열림 중엔 요청 생략. */
+(function () {
+    var live = document.getElementById('queue-live');
+    var stamp = document.getElementById('queue-updated');
+    var errBox = document.getElementById('queue-error');
+    if (!live || !stamp || !errBox) return;
+    var lastOk = (document.getElementById('queue-snapshot') || {dataset: {}}).dataset.fetchedAt || '';
+    function fail() {
+        errBox.textContent = '갱신 실패 — 마지막 성공 ' + (lastOk || '-') + ' KST';
+        errBox.hidden = false;
+    }
+    function isPoll(evt) { return evt.detail && evt.detail.elt === live; }
+    document.addEventListener('htmx:beforeRequest', function (evt) {
+        if (!isPoll(evt)) return;
+        var dlg = document.getElementById('stop-all-dialog');
+        if (document.hidden || (dlg && dlg.open)) evt.preventDefault();
+    });
+    document.addEventListener('htmx:beforeSwap', function (evt) {
+        var t = evt.detail && evt.detail.target;
+        if (t !== live) return;
+        var xhr = evt.detail.xhr;
+        // 세션 만료 등으로 로그인/오류 페이지가 내려오면 목록을 덮어쓰지 않는다
+        if (!xhr || xhr.status !== 200 || (xhr.responseText || '').indexOf('id="queue-snapshot"') === -1) {
+            evt.detail.shouldSwap = false;
+            fail();
+        }
+    });
+    document.addEventListener('htmx:afterSwap', function (evt) {
+        if (!evt.detail || evt.detail.target !== live) return;
+        var snap = document.getElementById('queue-snapshot');
+        if (!snap) return;
+        lastOk = snap.dataset.fetchedAt || lastOk;
+        stamp.textContent = '마지막 갱신 ' + lastOk + ' KST';
+        errBox.hidden = true;
+    });
+    ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (n) {
+        document.addEventListener(n, function (evt) {
+            var t = evt.detail && (evt.detail.target || evt.detail.elt);
+            if (t === live || t === document.getElementById('queue-refresh')) fail();
+        });
+    });
+    // 탭이 다시 보이면 다음 10초 틱을 기다리지 않고 즉시 갱신
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && window.htmx) htmx.trigger(live, 'queue:refresh');
+    });
+})();
+</script>
 {% endblock %}

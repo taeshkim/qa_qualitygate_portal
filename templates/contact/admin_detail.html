@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}Contact #{{ item.id }} 처리 - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}{% include "contact/_styles.html" %}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>관리자</h1>
+</div>
+
+{% include "accounts/_admin_tabs.html" with admin_active_tab="contact" %}
+
+<div style="margin-bottom:14px">
+    <a href="{% url 'contact:admin_list' %}" class="btn btn-secondary btn-sm"><i class="fas fa-arrow-left"></i> 목록으로</a>
+</div>
+
+<div class="card">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span class="ct-num" style="font-weight:700">#{{ item.id }}</span>
+        {% include "contact/_status_badge.html" %}
+        <span class="text-muted" style="font-size:0.85rem">{{ item.get_category_display }}</span>
+        {% if item.is_edited %}<span class="ct-edited" style="margin-left:0" title="{{ item.edited_at|date:'Y-m-d H:i' }}">수정됨</span>{% endif %}
+    </div>
+    <h2 style="margin:10px 0 0;font-size:1.25rem;color:var(--gray-800);word-break:break-word">{{ item.title }}</h2>
+    <div class="ct-meta">
+        <span>작성자 <strong>{{ item.author_name }}</strong> ({{ item.author.email }})</span>
+        <span>접수 <strong>{{ item.created_at|date:"Y-m-d H:i" }}</strong></span>
+        {% if item.is_edited %}<span>수정 <strong>{{ item.edited_at|date:"Y-m-d H:i" }}</strong></span>{% endif %}
+        {% if item.handled_at %}
+        <span>처리 <strong>{{ item.handled_at|date:"Y-m-d H:i" }}</strong>{% if item.handled_by %} ({{ item.handled_by.get_full_name|default:item.handled_by.username }}){% endif %}</span>
+        {% endif %}
+    </div>
+
+    <div class="ct-body">{{ item.body|linebreaksbr }}</div>
+
+    <div class="ct-section-title" style="margin-top:20px"><i class="fas fa-paperclip"></i> 첨부</div>
+    {% include "contact/_attachments.html" %}
+</div>
+
+<div class="card">
+    <h2 class="card-title"><i class="fas fa-tasks"></i> 처리</h2>
+    <form method="post" action="{% url 'contact:admin_process' item.pk %}" id="ct-process">
+        {% csrf_token %}
+        <div class="form-group">
+            <label for="ct-status">상태</label>
+            <select id="ct-status" name="status" class="form-input" style="max-width:240px">
+                {% for code, label in status_choices %}
+                <option value="{{ code }}" {% if item.status == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <div class="ct-hint">어느 상태에서 어느 상태로든 바꿀 수 있습니다(되돌리기 포함).</div>
+        </div>
+        <div class="form-group">
+            <label for="ct-p-comment">함께 남길 코멘트 <span class="ct-req" id="ct-p-req" style="display:none">* 반려 사유 필수</span></label>
+            <textarea id="ct-p-comment" name="comment" class="form-input" rows="4" maxlength="100000" placeholder="작성자에게 전달할 처리 답변이나 사유를 적어 주세요. (반려 시 필수)"></textarea>
+            <div class="ct-msg" id="ct-p-msg" role="alert"></div>
+        </div>
+        <button type="submit" class="btn btn-primary"><i class="fas fa-save"></i> 저장</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2 class="card-title"><i class="fas fa-comments"></i> 코멘트</h2>
+    {% include "contact/_thread.html" with show_names=True %}
+    <form method="post" action="{% url 'contact:admin_comment' item.pk %}">
+        {% csrf_token %}
+        <div class="form-group" style="margin-bottom:10px">
+            <label for="ct-a-comment">코멘트만 추가 (상태는 그대로)</label>
+            <textarea id="ct-a-comment" name="body" class="form-input" rows="3" maxlength="100000" required placeholder="상태를 바꾸지 않고 코멘트만 남깁니다."></textarea>
+        </div>
+        <button type="submit" class="btn btn-secondary"><i class="fas fa-reply"></i> 코멘트 추가</button>
+    </form>
+</div>
+
+<div class="card">
+    <h2 class="card-title"><i class="fas fa-history"></i> 처리 이력</h2>
+    {% include "contact/_history.html" with show_names=True %}
+</div>
+
+<div class="card" style="border-color:var(--danger)">
+    <h2 class="card-title" style="color:var(--danger)"><i class="fas fa-trash"></i> 삭제</h2>
+    <p class="text-muted" style="margin:0 0 12px;font-size:0.88rem">글과 첨부 파일, 코멘트, 처리 이력이 모두 삭제되며 되돌릴 수 없습니다.</p>
+    <form method="post" action="{% url 'contact:admin_delete' item.pk %}"
+          onsubmit="return confirm('개선·의견 #{{ item.id }} 을(를) 첨부 파일까지 모두 삭제할까요? 되돌릴 수 없습니다.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger"><i class="fas fa-trash"></i> 삭제</button>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var form = document.getElementById('ct-process');
+    var sel = document.getElementById('ct-status');
+    var cm = document.getElementById('ct-p-comment');
+    var req = document.getElementById('ct-p-req');
+    var msg = document.getElementById('ct-p-msg');
+    function sync() {
+        var declined = sel.value === 'declined';
+        req.style.display = declined ? 'inline' : 'none';
+        cm.required = declined;
+        if (!declined) msg.textContent = '';
+    }
+    sel.addEventListener('change', sync);
+    form.addEventListener('submit', function (e) {
+        if (sel.value === 'declined' && !cm.value.trim()) {
+            e.preventDefault();
+            msg.textContent = '반려할 때는 사유를 코멘트로 남겨 주세요.';
+            cm.focus();
+        }
+    });
+    sync();
+})();
+</script>
+{% endblock %}

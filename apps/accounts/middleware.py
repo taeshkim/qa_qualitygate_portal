@@ -14,7 +14,7 @@ GATEWAY_HEADER_PREFIX = "HTTP_X_AUTH_"
 logger = logging.getLogger(__name__)
 
 # Viewer(조회 전용)가 GET 으로 열람 가능한 페이지 — 그 외 portal 페이지는 차단.
-# 허용 메뉴: Dashboard(/) · Suite Runs(실행 조회). Visualization 은 QPE Admin 전용(2026-10-21).
+# 허용 메뉴: Dashboard(/) · Weekly(/weekly/) · Suite Runs(실행 조회). Visualization 은 QPE Admin 전용(2026-10-21).
 # "Suite Runs" 열람에는 실행 목록/상세/상태폴링(/suites/runs/) + 콘솔/에러로그
 # (/suites/job-runs/) 가 포함된다. Test Suites 설정(/suites/, /suites/<pk>/), Queue,
 # Reliability, Quality Gate, Activity Log, Admin 은 막는다.
@@ -22,6 +22,9 @@ _VIEWER_GET_ALLOW_EXACT = ("/", "/health/", "/sw.js", "/favicon.ico", "/favicon.
 _VIEWER_GET_ALLOW_PREFIX = (
     "/suites/runs/",       # Suite Run 목록·상세·상태 폴링
     "/suites/job-runs/",   # Job Run 콘솔·에러로그
+    "/suites/tap-runs/",   # UI(TAP) Run 목록(대시보드 UI 도넛 드릴다운)·상세 — 읽기 전용
+    "/weekly/",            # Weekly 지표(주간 실패 집계) 표·목록 — 대시보드와 같이 읽기 전용
+    "/contact/",           # Contact(개선·의견) — Viewer 도 접수·열람 (/contact/admin/ 은 뷰가 관리자 아니면 403)
     "/static/",            # 정적 파일
     "/media/",
     "/api/",               # 프로그램 API — 자체 인증 처리, enforcement 제외
@@ -46,6 +49,12 @@ POST_ALWAYS_ALLOW = (
     # API Key 발급/회수 — 모든 인증 사용자(Viewer 포함)가 자기 키를 관리할 수 있어야 한다.
     # admin 전용 페이지(/accounts/api-keys/admin/)는 view 단의 _require_admin 으로 별도 차단.
     "/accounts/api-keys/",
+    # 대시보드 마지막 선택 탭(API/UI) 저장 — 개인 화면 설정이라 Viewer 도 가능.
+    "/dashboard/tab/",
+    # Contact(개선·의견) 접수·코멘트 — Viewer 포함 모든 로그인 사용자. 작성자/관리자 판정과 /contact/admin/ 차단은 뷰가 직접 한다.
+    "/contact/",
+    # (AI Connect(MCP) `/accounts/mcp/` 는 QPE Admin 전용이라 여기에도, Viewer GET 허용에도 넣지 않는다 —
+    #  admin 은 아래에서 전부 허용되고 뷰 가드(accounts.views._mcp_admin_only)가 한 번 더 막는다.)
 )
 
 # 일반 역할(non-admin)이 POST 가능한 경로 패턴 (실행/시작/중단 등 operational)

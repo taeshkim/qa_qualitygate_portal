@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+
+{% block title %}{{ title }} - Weekly - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}
+<style>
+/* Weekly 목록 — 이 화면 전용(색은 var(--…) 토큰) */
+.wi-summary { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+.wi-chip { display: inline-flex; align-items: baseline; gap: 6px; padding: 6px 14px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 0.85rem; color: var(--text-muted); }
+.wi-chip strong { font-size: 1.05rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.wi-filters { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 14px; }
+.wi-filter { padding: 5px 14px; border-radius: 16px; text-decoration: none; font-size: 0.88rem; font-weight: 600; border: 1px solid var(--border-strong); color: var(--gray-600); }
+.wi-filter:hover { background: var(--surface-2); }
+.wi-filter.is-active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.wi-table td { vertical-align: top; }
+.wi-target { word-break: break-word; overflow-wrap: anywhere; min-width: 200px; max-width: 420px; white-space: normal; }
+.wi-reason { word-break: break-word; overflow-wrap: anywhere; min-width: 160px; max-width: 360px; white-space: normal; line-height: 1.5; }
+.wi-badge-pending { background: var(--warn-bg); color: var(--warn-text); }
+.wi-empty { text-align: center; padding: 40px 16px; color: var(--text-muted); }
+.wi-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>{{ title }}</h1>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <a href="{{ back_url }}" class="btn btn-secondary">
+            <i class="fas fa-arrow-left"></i> 주간 표로
+        </a>
+    </div>
+</div>
+
+<p class="text-muted" style="margin:-8px 0 14px">
+    {% if kind == 'ui' %}UI(TAP) 케이스{% else %}API(Jenkins) 실패 스텝{% endif %} 단위 · {{ week.label }} ({{ week.range_label }}){% if day %} · {{ day|date:"n/j" }} 하루{% endif %}
+</p>
+
+{% if not week.aggregated %}
+<div class="card">
+    <div class="wi-empty">
+        <div style="font-size:1.3rem;font-weight:700;color:var(--text);margin-bottom:6px"><i class="fas fa-hourglass-half"></i> 미집계</div>
+        <div>아직 시작하지 않은 주차라 집계된 데이터가 없습니다.</div>
+    </div>
+</div>
+{% else %}
+
+<div class="wi-summary">
+    <span class="wi-chip">장애 <strong>{{ counts.failure }}</strong></span>
+    <span class="wi-chip">Skip <strong>{{ counts.skip }}</strong></span>
+    <span class="wi-chip">합계 <strong>{{ counts.total }}</strong></span>
+</div>
+
+{# 유형 필터 — week/day/kind 를 유지한 채 type 만 바꾼다 #}
+<div class="wi-filters" role="group" aria-label="유형 필터">
+    <a class="wi-filter{% if type == 'all' or not type %} is-active{% endif %}" href="?kind={{ kind }}&week={{ week.start|date:'Y-m-d' }}&type=all{% if env %}&env={{ env }}{% endif %}{% if brand %}&brand={{ brand }}{% endif %}{% if day %}&day={{ day|date:'Y-m-d' }}{% endif %}">전체</a>
+    <a class="wi-filter{% if type == 'failure' %} is-active{% endif %}" href="?kind={{ kind }}&week={{ week.start|date:'Y-m-d' }}&type=failure{% if env %}&env={{ env }}{% endif %}{% if brand %}&brand={{ brand }}{% endif %}{% if day %}&day={{ day|date:'Y-m-d' }}{% endif %}">장애</a>
+    <a class="wi-filter{% if type == 'skip' %} is-active{% endif %}" href="?kind={{ kind }}&week={{ week.start|date:'Y-m-d' }}&type=skip{% if env %}&env={{ env }}{% endif %}{% if brand %}&brand={{ brand }}{% endif %}{% if day %}&day={{ day|date:'Y-m-d' }}{% endif %}">Skip</a>
+    {% if day %}
+    <a class="wi-filter" href="?kind={{ kind }}&week={{ week.start|date:'Y-m-d' }}&type={{ type|default:'all' }}{% if env %}&env={{ env }}{% endif %}{% if brand %}&brand={{ brand }}{% endif %}">요일 필터 해제</a>
+    {% endif %}
+</div>
+
+<div class="card">
+    {% if rows %}
+    <div class="table-wrapper">
+        <table class="table wi-table">
+            <thead>
+                <tr>
+                    <th>일시</th>
+                    <th>Suite</th>
+                    <th>대상</th>
+                    <th>구분</th>
+                    <th>원인·조치</th>
+                    <th>판정자</th>
+                    <th>판정 시각</th>
+                    <th>상세</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in rows %}
+                <tr>
+                    <td class="wi-when">{{ r.when|date:"m-d H:i" }}</td>
+                    <td>{{ r.suite_name }}</td>
+                    <td class="wi-target">{{ r.target }}</td>
+                    <td>
+                        {% if r.verdict == 'skip' %}<span class="status-badge status-na">{{ r.verdict_label|default:"Skip" }}</span>
+                        {% elif r.verdict == 'pending' %}<span class="status-badge wi-badge-pending">{{ r.verdict_label|default:"판정 대기" }}</span>
+                        {% else %}<span class="status-badge status-fail">{{ r.verdict_label|default:"장애" }}</span>{% endif %}
+                    </td>
+                    <td class="wi-reason">{% if r.verdict == 'skip' %}
+                        <div><strong>원인</strong> {% if r.reason %}{{ r.reason }}{% else %}<span class="text-muted">–</span>{% endif %}</div>
+                        <div><strong>조치</strong> {% if r.action %}{{ r.action }}{% else %}<span class="text-muted">조치 미기재</span>{% endif %}</div>
+                        {% elif r.verdict == 'failure' %}
+                        <div><strong>사유</strong> {% if r.reason %}{{ r.reason }}{% else %}<span class="text-muted">사유 미기재</span>{% endif %}</div>
+                        {% else %}<span class="text-muted">–</span>{% endif %}</td>
+                    <td>{% if r.triaged_by %}{{ r.triaged_by }}{% else %}<span class="text-muted">–</span>{% endif %}</td>
+                    <td class="wi-when">{% if r.triaged_at %}{{ r.triaged_at|date:"m-d H:i" }}{% else %}<span class="text-muted">–</span>{% endif %}</td>
+                    <td style="white-space:nowrap">
+                        {% if r.detail_url %}<a href="{{ r.detail_url }}" class="btn btn-sm btn-secondary">상세</a>{% endif %}
+                        {% if r.tap_url %}<a href="{{ r.tap_url }}" class="btn btn-sm btn-secondary" target="_blank" rel="noopener noreferrer">TAP 에서 확인</a>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="wi-empty"><i class="fas fa-inbox"></i> 해당 조건의 항목이 없습니다.</div>
+    {% endif %}
+</div>
+
+{# 페이지네이션 — 뷰가 준 pg(contact/_pagination 규약: pg_base + pg.qs). pg 가 없으면 page_obj 로 단순 이전/다음 #}
+{% if pg %}
+{% include "contact/_pagination.html" %}
+{% elif page_obj and page_obj.paginator.num_pages > 1 %}
+<nav class="ut-pager" aria-label="페이지 이동" style="display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin:14px 0">
+    {% if page_obj.has_previous %}
+    <a class="btn btn-sm btn-secondary" href="?kind={{ kind }}&week={{ week.start|date:'Y-m-d' }}&type={{ type|default:'all' }}{% if env %}&env={{ env }}{% endif %}{% if brand %}&brand={{ brand }}{% endif %}{% if day %}&day={{ day|date:'Y-m-d' }}{% endif %}&page={{ page_obj.previous_page_number }}">&laquo; 이전</a>
+    {% endif %}
+    <span class="text-muted">{{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <a class="btn btn-sm btn-secondary" href="?kind={{ kind }}&week={{ week.start|date:'Y-m-d' }}&type={{ type|default:'all' }}{% if env %}&env={{ env }}{% endif %}{% if brand %}&brand={{ brand }}{% endif %}{% if day %}&day={{ day|date:'Y-m-d' }}{% endif %}&page={{ page_obj.next_page_number }}">다음 &raquo;</a>
+    {% endif %}
+</nav>
+{% endif %}
+
+{% endif %}
+{% endblock %}

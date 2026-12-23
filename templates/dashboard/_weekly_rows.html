@@ -1,0 +1,47 @@
+{# Weekly 장애/Skip/합계 3행 — with t(days, totals) [indent=True 면 브랜드 하위 행] #}
+                <tr>
+                    <th scope="row"{% if indent %} class="wk-sub"{% endif %} style="text-transform:none;letter-spacing:0;font-size:0.9rem;color:var(--text);background:transparent">장애</th>
+                    {% for d in t.days %}
+                    <td class="{% if d.state == 'today' %}wk-today{% endif %}">
+                        {% if d.failure is None %}<span class="wk-na">–</span>
+                        {% elif d.failure_url %}<a class="wk-num is-fail" href="{{ d.failure_url }}">{{ d.failure }}</a>{% if d.executed %}<span class="wk-of">/{{ d.executed }}</span>{% endif %}
+                        {% else %}<span class="wk-zero">{{ d.failure }}</span>{% if d.executed %}<span class="wk-of">/{{ d.executed }}</span>{% endif %}{% endif %}
+                    </td>
+                    {% endfor %}
+                    <td class="wk-sum">
+                        {% if t.totals.failure is None %}<span class="wk-na">–</span>
+                        {% elif t.totals.failure_url %}<a class="wk-num is-fail" href="{{ t.totals.failure_url }}">{{ t.totals.failure }}</a>{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}
+                        {% else %}<span class="wk-zero">{{ t.totals.failure }}</span>{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"{% if indent %} class="wk-sub"{% endif %} style="text-transform:none;letter-spacing:0;font-size:0.9rem;color:var(--text);background:transparent">Skip</th>
+                    {% for d in t.days %}
+                    <td class="{% if d.state == 'today' %}wk-today{% endif %}">
+                        {% if d.skip is None %}<span class="wk-na">–</span>
+                        {% elif d.skip_url %}<a class="wk-num" href="{{ d.skip_url }}">{{ d.skip }}</a>{% if d.executed %}<span class="wk-of">/{{ d.executed }}</span>{% endif %}
+                        {% else %}<span class="wk-zero">{{ d.skip }}</span>{% if d.executed %}<span class="wk-of">/{{ d.executed }}</span>{% endif %}{% endif %}
+                    </td>
+                    {% endfor %}
+                    <td class="wk-sum">
+                        {% if t.totals.skip is None %}<span class="wk-na">–</span>
+                        {% elif t.totals.skip_url %}<a class="wk-num" href="{{ t.totals.skip_url }}">{{ t.totals.skip }}</a>{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}
+                        {% else %}<span class="wk-zero">{{ t.totals.skip }}</span>{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}{% endif %}
+                    </td>
+                </tr>
+                <tr class="wk-row-total">
+                    <th scope="row"{% if indent %} class="wk-sub"{% endif %} style="text-transform:none;letter-spacing:0;font-size:0.9rem;color:var(--text);background:transparent">합계 <span class="text-muted" style="font-weight:500;font-size:0.78rem">(실패)</span></th>
+                    {% for d in t.days %}
+                    <td class="{% if d.state == 'today' %}wk-today{% endif %}">
+                        {% if d.total is None %}<span class="wk-na">–</span>
+                        {% elif d.total == 0 %}<span class="wk-zero">0</span>{% if d.executed %}<span class="wk-of">/{{ d.executed }}</span>{% endif %}
+                        {% else %}{{ d.total }}{% if d.executed %}<span class="wk-of">/{{ d.executed }}</span>{% endif %}{% endif %}
+                    </td>
+                    {% endfor %}
+                    <td class="wk-sum">
+                        {% if t.totals.total is None %}<span class="wk-na">–</span>
+                        {% elif t.totals.total_url %}<a class="wk-num" href="{{ t.totals.total_url }}">{{ t.totals.total }}</a>{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}
+                        {% elif t.totals.total == 0 %}<span class="wk-zero">0</span>{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}
+                        {% else %}{{ t.totals.total }}{% if t.totals.executed %}<span class="wk-of">/{{ t.totals.executed }}</span>{% endif %}{% endif %}
+                    </td>
+                </tr>

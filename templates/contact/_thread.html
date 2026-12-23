@@ -1,0 +1,17 @@
+{# 코멘트 스레드 — comments(kind handler|author, author, body, created_at). show_names 가 참이면(관리자) 작성자 이름도 표시 #}
+{% if comments %}
+<div class="ct-thread">
+    {% for c in comments %}
+    <div class="ct-comment {{ c.kind }}">
+        <div class="ct-comment-head">
+            <span class="ct-who">[{% if c.kind == 'handler' %}처리 담당{% else %}작성자{% endif %}]</span>
+            {% if show_names %}<span>{{ c.author.get_full_name|default:c.author.username }}</span>{% endif %}
+            <time>{{ c.created_at|date:"Y-m-d H:i" }}</time>
+        </div>
+        <div class="ct-comment-body">{{ c.body|linebreaksbr }}</div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<p class="text-muted" style="margin:0 0 14px;font-size:0.88rem">아직 코멘트가 없습니다.</p>
+{% endif %}

@@ -1,0 +1,11 @@
+{# 이전 조치 요약(원인 / 조치사항 / 조치일 / 조치자) — recur: info dict, as_details: 참이면 «이전 조치 보기» 펼침(상세 화면), 아니면 평문(큐 표) #}
+{% if recur %}
+{% if as_details %}<details class="recur-details"><summary>이전 조치 보기</summary>{% endif %}
+<dl class="recur-prev">
+    <div><dt>원인</dt><dd>{{ recur.reason }}</dd></div>
+    <div><dt>조치사항</dt><dd>{{ recur.action }}</dd></div>
+    <div><dt>조치일</dt><dd>{{ recur.triaged_at|date:"m-d" }}</dd></div>
+    <div><dt>조치자</dt><dd>{% if recur.triaged_by %}{{ recur.triaged_by }}{% else %}-{% endif %}</dd></div>
+</dl>
+{% if as_details %}</details>{% endif %}
+{% endif %}

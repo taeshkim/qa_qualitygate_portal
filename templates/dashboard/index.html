@@ -14,12 +14,50 @@
 .dash { position: relative; }
 
 /* 공통 glass 표면 (메트릭/차트/테이블 카드) */
-.metric-card, .chart-card, .dash > .card {
+.metric-card, .chart-card, .dash-panel > .card {
     background: var(--glass-bg);
     -webkit-backdrop-filter: blur(16px) saturate(165%);
     backdrop-filter: blur(16px) saturate(165%);
     border: 1px solid var(--glass-border);
     box-shadow: 0 10px 32px var(--shadow-color), inset 0 1px 0 var(--glass-border);
+}
+
+/* ── API / UI 탭 바 ── */
+.dash-panel[hidden] { display: none; }
+/* 클릭 가능한 메트릭 카드(Cases/Failures/Running → 목록) */
+a.metric-link { text-decoration: none; color: inherit; display: block; cursor: pointer; }
+a.metric-link:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+.dash-tabs { display: flex; gap: 8px; margin: 0 0 20px; flex-wrap: wrap; }
+.dash-tab {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 8px 16px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 0.9rem; font-weight: 700; color: var(--gray-700);
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    -webkit-backdrop-filter: blur(16px) saturate(165%); backdrop-filter: blur(16px) saturate(165%);
+    transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+}
+.dash-tab:not(.is-active) { opacity: 0.78; }
+.dash-tab:hover { transform: translateY(-1px); box-shadow: 0 6px 18px var(--shadow-color); }
+.dash-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.dash-tab .dt-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 34px; padding: 1px 10px; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; color: #fff;
+}
+.dash-tab .dt-api { background: linear-gradient(135deg, #6366f1, #4f46e5); }
+.dash-tab .dt-ui  { background: linear-gradient(135deg, #06b6d4, #0891b2); }
+.dash-tab .dt-label { font-weight: 600; font-size: 0.84rem; color: var(--gray-500); }
+.dash-tab .dt-count {
+    min-width: 20px; padding: 0 7px; border-radius: 999px; text-align: center;
+    font-size: 0.72rem; font-weight: 800; line-height: 20px; color: #fff;
+    background: #e11d48; font-variant-numeric: tabular-nums;
+}
+.dash-tab.is-active.dash-tab-api { border-color: #4f46e5; box-shadow: 0 0 0 2px rgba(79,70,229,0.28), 0 8px 22px var(--shadow-color); }
+.dash-tab.is-active.dash-tab-ui  { border-color: #0891b2; box-shadow: 0 0 0 2px rgba(8,145,178,0.30), 0 8px 22px var(--shadow-color); }
+.dash-tab.is-active .dt-label { color: var(--gray-700); }
+@media (max-width: 700px) {
+    .dash-tabs { gap: 6px; }
+    .dash-tab { flex: 1 1 0; justify-content: center; padding: 8px 10px; }
 }
 
 /* ── 메트릭 카드 ── */
@@ -74,13 +112,47 @@
     -webkit-text-fill-color: transparent; color: transparent;
 }
 .metric-sub { font-size: 0.75rem; color: var(--gray-500); position: relative; }
+/* 집계 기준·조회 시각 안내 (표기 전용) */
+.metric-sub.metric-basis { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+.basis-note { list-style: none; margin: -6px 0 18px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.8rem; color: var(--text-muted); }
+.basis-note li { display: inline-flex; align-items: baseline; gap: 6px; }
+.basis-note i { width: 1em; text-align: center; }
+.basis-note strong { font-weight: 700; font-variant-numeric: tabular-nums; }
+.basis-running { display: inline-block; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); border: 1px dashed currentColor; border-radius: 999px; padding: 0 8px; margin-left: 4px; }
+
+/* 전기간(직전 N일) 대비 증감 — 화살표·상승/하락 텍스트가 본문, 색은 보조 */
+.metric-sub.metric-cmp { font-size: 0.8rem; margin-top: 2px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.metric-cmp .cmp-lead { color: var(--text-muted); font-weight: 500; }
+.cmp-good { color: #047857; font-weight: 700; }
+.cmp-bad  { color: #be123c; font-weight: 700; }
+.cmp-neutral, .cmp-flat { color: var(--text); font-weight: 600; }
+.cmp-none { color: var(--text-muted); }
+[data-theme="dark"] .cmp-good { color: #34d399; }
+[data-theme="dark"] .cmp-bad  { color: #fb7185; }
+
+/* 영향 큰 Suite(상위 실패) 패널 */
+.topfail-card { margin-bottom: 22px; }
+.topfail-scroll { overflow-x: auto; }
+.topfail-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+.topfail-table th, .topfail-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.topfail-table thead th { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); background: rgba(99,102,241,0.07); }
+.topfail-table th.num, .topfail-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.topfail-table th.rank { font-weight: 700; }
+.topfail-table td.tf-name { white-space: normal; word-break: break-all; font-weight: 600; min-width: 140px; }
+.topfail-table tbody tr:last-child th, .topfail-table tbody tr:last-child td { border-bottom: 0; }
+.topfail-table .tf-link { color: #4f46e5; text-decoration: none; font-weight: 600; font-size: 0.85rem; }
+.topfail-table .tf-link:hover { text-decoration: underline; }
+.topfail-table .tf-link:focus-visible { outline: 2px solid #4f46e5; outline-offset: 2px; }
+.topfail-empty { margin: 4px 0 2px; font-size: 0.9rem; font-weight: 600; color: var(--text); }
+.topfail-empty i { color: #059669; margin-right: 4px; }
 
 /* ── 차트 그리드 ── */
 /* 1행: 일별 추이 + Suite Pass Rate (2열) */
 .chart-grid { display: grid; grid-template-columns: 2fr 1.5fr; gap: 16px; margin-bottom: 22px; }
 /* 2행: doughnut 2개 (2열, 균등) */
 .chart-grid-2col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
-.chart-card { border-radius: 16px; padding: 16px 18px; }
+.chart-card { border-radius: 16px; padding: 16px 18px; min-width: 0; }  /* grid 아이템이 canvas 폭 때문에 뷰포트보다 넓어지지 않게 */
+.chart-grid > *, .chart-grid-2col > * { min-width: 0; }
 .chart-card h3 {
     margin: 0 0 12px; font-size: 0.84rem; font-weight: 700;
     color: var(--gray-700); text-transform: uppercase; letter-spacing: 0.05em;
@@ -103,7 +175,38 @@
 }
 .doughnut-center .dc-label{ font-size: 0.66rem; color: var(--gray-500); margin-top: 2px; text-transform: uppercase; letter-spacing: 0.06em; }
 
+/* ── API / UI 그룹 헤더 (도넛 그룹 구분) ── */
+.dist-group-head { display: flex; align-items: center; gap: 10px; margin: 4px 2px 10px; flex-wrap: wrap; }
+.dist-group-head .dg-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 34px; padding: 2px 10px; border-radius: 999px;
+    font-size: 0.72rem; font-weight: 800; letter-spacing: 0.06em; color: #fff;
+}
+.dist-group-head .dg-badge.dg-api { background: linear-gradient(135deg, #6366f1, #4f46e5); }
+.dist-group-head .dg-badge.dg-ui  { background: linear-gradient(135deg, #06b6d4, #0891b2); }
+.dist-group-head .dg-title { font-size: 0.98rem; font-weight: 700; color: var(--gray-700); }
+.dist-group-head .dg-sub   { font-size: 0.76rem; color: var(--gray-500); }
+.chart-card .dist-note { text-align: center; font-size: 0.72rem; color: var(--gray-500); margin-top: 6px; }
+
+/* ── 차트 접근성: «표로 보기» 대체 표 (스타일은 토큰만 사용 — 새 작은 글자 없음) ── */
+.alt-data { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.alt-data > summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; color: var(--text); padding: 4px 2px; border-radius: 6px; }
+.alt-data > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.alt-data .alt-sub { font-weight: 400; color: var(--text-muted); }
+.alt-scroll { max-height: 280px; overflow: auto; margin-top: 6px; }
+.alt-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.alt-table caption { text-align: left; font-size: 0.85rem; color: var(--text-muted); padding: 0 2px 6px; }
+.alt-table th, .alt-table td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+.alt-table thead th { position: sticky; top: 0; background: var(--surface); }
+.alt-table .num { text-align: right; }
+.alt-table a { color: var(--primary-text); }
+.alt-table a:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 3px; }
+.donut-empty { display: flex; align-items: center; justify-content: center; height: 240px; }
+.basis-note .basis-unit { color: var(--text-muted); }
+
 /* ── 판정 대기 카드 ── */
+.untriaged-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 22px; }
+.untriaged-grid .untriaged-card { margin-bottom: 0; }
 .untriaged-card {
     display: flex; align-items: center; justify-content: space-between; gap: 16px;
     border-radius: 16px; padding: 18px 22px; margin-bottom: 22px;
@@ -125,7 +228,7 @@
 .untriaged-card .ut-ok-msg { font-size: 0.96rem; font-weight: 600; color: #059669; }
 
 /* ── 최근 실행 카드/테이블 ── */
-.dash > .card { border-radius: 16px; }
+.dash-panel > .card { border-radius: 16px; }
 .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .section-head h2 { margin: 0; }
 .section-head .view-all { font-size: 0.82rem; color: #4f46e5; text-decoration: none; white-space: nowrap; font-weight: 600; }
@@ -138,10 +241,13 @@
     .chart-grid      { grid-template-columns: 1fr 1fr; }
     .chart-grid-2col { grid-template-columns: 1fr 1fr; }
 }
+@media (max-width: 900px) {
+    .untriaged-grid  { grid-template-columns: 1fr; }
+}
 @media (max-width: 700px) {
     .metric-cards    { grid-template-columns: 1fr 1fr; }
-    .chart-grid      { grid-template-columns: 1fr; }
-    .chart-grid-2col { grid-template-columns: 1fr; }
+    .chart-grid      { grid-template-columns: minmax(0, 1fr); }
+    .chart-grid-2col { grid-template-columns: minmax(0, 1fr); }
 }
 </style>
 {% endblock %}
@@ -153,104 +259,58 @@
     <h1>Dashboard</h1>
 </div>
 
-<!-- ── 메트릭 카드 (14일 Suite 기준) ── -->
-<div class="metric-cards">
-    <div class="metric-card card-pass">
-        <i class="fas fa-check-circle mc-icon"></i>
-        <div class="metric-label">14d Pass Rate</div>
-        <div class="metric-value">{{ metrics.pass_rate }}%</div>
-        <div class="metric-sub">{{ metrics.passed_count }} passed / {{ metrics.total_runs }} runs</div>
-    </div>
-    <div class="metric-card card-total">
-        <i class="fas fa-play-circle mc-icon"></i>
-        <div class="metric-label">14d Runs</div>
-        <div class="metric-value">{{ metrics.total_runs }}</div>
-        <div class="metric-sub">오늘 {{ metrics.today_count }}건</div>
-    </div>
-    <div class="metric-card card-fail">
-        <i class="fas fa-times-circle mc-icon"></i>
-        <div class="metric-label">14d Failures</div>
-        <div class="metric-value">{{ metrics.failed_count }}</div>
-        <div class="metric-sub">out of {{ metrics.total_runs }} runs</div>
-    </div>
-    <div class="metric-card card-run">
-        <i class="fas fa-spinner mc-icon"></i>
-        <div class="metric-label">Running Now</div>
-        <div class="metric-value">{{ metrics.running_count }}</div>
-        <div class="metric-sub">현재 실행 중</div>
-    </div>
+<!-- ── API / UI 탭 (클라이언트 전환 — 두 패널 모두 서버 렌더) ── -->
+<div class="dash-tabs" role="tablist" aria-label="대시보드 구분">
+    <button type="button" role="tab" id="dash-tab-api" class="dash-tab dash-tab-api{% if active_tab != 'ui' %} is-active{% endif %}"
+            data-tab="api" aria-controls="dash-panel-api" aria-selected="{% if active_tab != 'ui' %}true{% else %}false{% endif %}"
+            tabindex="{% if active_tab != 'ui' %}0{% else %}-1{% endif %}">
+        <span class="dt-badge dt-api">API</span><span class="dt-label">Jenkins</span>
+        {% if untriaged_count_api %}<span class="dt-count" title="판정 대기 {{ untriaged_count_api }}">{{ untriaged_count_api }}</span>{% endif %}
+    </button>
+    <button type="button" role="tab" id="dash-tab-ui" class="dash-tab dash-tab-ui{% if active_tab == 'ui' %} is-active{% endif %}"
+            data-tab="ui" aria-controls="dash-panel-ui" aria-selected="{% if active_tab == 'ui' %}true{% else %}false{% endif %}"
+            tabindex="{% if active_tab == 'ui' %}0{% else %}-1{% endif %}">
+        <span class="dt-badge dt-ui">UI</span><span class="dt-label">TAP</span>
+        {% if untriaged_count_ui %}<span class="dt-count" title="판정 대기 {{ untriaged_count_ui }}">{{ untriaged_count_ui }}</span>{% endif %}
+    </button>
 </div>
 
 <!-- Chart.js 데이터 전달 (XSS 안전) -->
 {{ daily|json_script:"chart-daily" }}
 {{ suite_stats|json_script:"chart-suite-stats" }}
-{{ dist_quality|json_script:"chart-dist-quality" }}
-{{ dist_skip|json_script:"chart-dist-skip" }}
+{{ dist_quality_api|json_script:"chart-dist-quality-api" }}
+{{ dist_skip_api|json_script:"chart-dist-skip-api" }}
+{{ ui_daily|json_script:"chart-daily-ui" }}
+{{ ui_suite_stats|json_script:"chart-suite-stats-ui" }}
+{{ dist_quality_ui|json_script:"chart-dist-quality-ui" }}
+{{ dist_skip_ui|json_script:"chart-dist-skip-ui" }}
 
-<!-- ── 차트 1행: 일별 추이 + Suite Pass Rate (2열) ── -->
-<div class="chart-grid">
-    <!-- a) 일별 실행 추이 (14일) -->
-    <div class="chart-card">
-        <h3><span class="chart-ic"><i class="fas fa-chart-bar"></i></span>일별 실행 추이 (14일)</h3>
-        <div class="chart-wrap">
-            <canvas id="chart-daily-bar"></canvas>
-        </div>
-    </div>
+<!-- ═══════════════ API 패널 ═══════════════ -->
+<div class="dash-panel" id="dash-panel-api" role="tabpanel" aria-labelledby="dash-tab-api" data-panel="api"{% if active_tab == 'ui' %} hidden{% endif %}>
 
-    <!-- b) Suite별 Pass Rate (14일) -->
-    <div class="chart-card">
-        <h3><span class="chart-ic"><i class="fas fa-list-ol"></i></span>Suite 별 Pass Rate (14일)</h3>
-        <div class="chart-wrap">
-            <canvas id="chart-suite-hbar"></canvas>
-        </div>
-    </div>
-</div>
+{% include "dashboard/_stat_panel.html" with kind="api" unit="스텝(케이스)" sfx="" m=case_metrics cmp=compare_api top=top_fail_api alt=alt_api daily_rows=daily suite_rows=suite_stats dq=dist_quality_api ds=dist_skip_api %}
 
-<!-- ── 차트 2행: 서비스 품질 지표 + 퀄리티게이트 품질 지표 (2 doughnut) ── -->
-<div class="chart-grid-2col">
-    <!-- d) 서비스 품질 지표 (Pass / 장애) -->
-    <div class="chart-card">
-        <h3><span class="chart-ic"><i class="fas fa-heart-pulse"></i></span>서비스 품질 지표 (14일)</h3>
-        <div class="chart-wrap" style="position:relative;width:100%;max-width:240px;margin:0 auto">
-            <canvas id="chart-dist-quality-canvas"></canvas>
-            <div class="doughnut-center" id="doughnut-quality-center">
-                <div class="dc-num" id="doughnut-quality-total">-</div>
-                <div class="dc-label">Pass Rate</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- e) 퀄리티게이트 품질 지표 (Pass / Skip) -->
-    <div class="chart-card">
-        <h3><span class="chart-ic"><i class="fas fa-robot"></i></span>퀄리티게이트 품질 지표 (14일)</h3>
-        <div class="chart-wrap" style="position:relative;width:100%;max-width:240px;margin:0 auto">
-            <canvas id="chart-dist-skip-canvas"></canvas>
-            <div class="doughnut-center" id="doughnut-skip-center">
-                <div class="dc-num" id="doughnut-skip-total">-</div>
-                <div class="dc-label">Pass Rate</div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- ── 판정 대기 카드 ── -->
-{% if untriaged_count %}
+<!-- ── 판정 대기 카드 (API) ── -->
+{% if untriaged_count_api %}
 <div class="untriaged-card dash-card card">
     <div class="ut-left">
         <span class="ut-icon"><i class="fas fa-exclamation-triangle"></i></span>
         <div>
-            <div class="ut-label">미 장애 판정 분류건</div>
-            <div class="ut-count">{{ untriaged_count }}건</div>
-            <div class="ut-desc">판정 대기 중인 실패 — 아직 장애/Skip 분류가 완료되지 않았습니다.</div>
+            <div class="ut-label">미 장애 판정 분류건 · API</div>
+            <div class="ut-count">{{ untriaged_count_api }}건</div>
+            <div class="ut-desc">판정 대기 중인 API 실패 스텝 — 스텝마다 장애/Skip 분류가 필요합니다.</div>
         </div>
     </div>
-    <a href="{% url 'suites:untriaged_list' %}" class="btn btn-danger" style="white-space:nowrap">판정하러 가기 &rarr;</a>
+    <a href="{% url 'suites:untriaged_list' %}?kind=api" class="btn btn-danger" style="white-space:nowrap">판정하러 가기 &rarr;</a>
 </div>
 {% else %}
 <div class="untriaged-card dash-card card">
     <div class="ut-left">
         <span class="ut-icon ut-icon-ok"><i class="fas fa-check"></i></span>
-        <div class="ut-ok-msg">판정 대기 중인 실패가 없습니다 🎉</div>
+        <div>
+            <div class="ut-label">미 장애 판정 분류건 · API</div>
+            <div class="ut-ok-msg">판정 대기 중인 실패가 없습니다 🎉</div>
+        </div>
     </div>
 </div>
 {% endif %}
@@ -265,14 +325,14 @@
         <table class="table">
             <thead>
                 <tr>
-                    <th>#</th>
-                    <th>Suite</th>
-                    <th>상태</th>
-                    <th>결과</th>
-                    <th>P / F / T</th>
-                    <th>트리거</th>
-                    <th>시작</th>
-                    <th></th>
+                    <th scope="col">#</th>
+                    <th scope="col">Suite</th>
+                    <th scope="col">상태</th>
+                    <th scope="col">결과</th>
+                    <th scope="col">P / F / T</th>
+                    <th scope="col">트리거</th>
+                    <th scope="col">시작</th>
+                    <th scope="col"><span class="sr-only">상세</span></th>
                 </tr>
             </thead>
             <tbody>
@@ -329,6 +389,114 @@
     </div>
 </div>
 
+</div>{# /#dash-panel-api #}
+
+<!-- ═══════════════ UI 패널 ═══════════════ -->
+<div class="dash-panel" id="dash-panel-ui" role="tabpanel" aria-labelledby="dash-tab-ui" data-panel="ui"{% if active_tab != 'ui' %} hidden{% endif %}>
+
+{% include "dashboard/_stat_panel.html" with kind="ui" unit="케이스" sfx="-ui" m=ui_case_metrics cmp=compare_ui top=top_fail_ui alt=alt_ui daily_rows=ui_daily suite_rows=ui_suite_stats dq=dist_quality_ui ds=dist_skip_ui %}
+
+<!-- ── 판정 대기 카드 (UI — TAP 실패 케이스) ── -->
+{% if untriaged_count_ui %}
+<div class="untriaged-card dash-card card">
+    <div class="ut-left">
+        <span class="ut-icon"><i class="fas fa-exclamation-triangle"></i></span>
+        <div>
+            <div class="ut-label">미 장애 판정 분류건 · UI</div>
+            <div class="ut-count">{{ untriaged_count_ui }}건</div>
+            <div class="ut-desc">판정 대기 중인 UI(TAP) 실패 케이스 — 케이스마다 장애/Skip 분류가 필요합니다.</div>
+            {% if untriaged_ui_brands %}
+            <div class="ut-desc" style="margin-top:4px">
+                {% for b in untriaged_ui_brands %}<a href="{% url 'suites:untriaged_list' %}?kind=ui&brand={{ b.key }}" style="text-decoration:none;margin-right:10px"><strong>{{ b.label }}</strong> {{ b.count }}건</a>{% endfor %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    <a href="{% url 'suites:untriaged_list' %}?kind=ui" class="btn btn-danger" style="white-space:nowrap">판정하러 가기 &rarr;</a>
+</div>
+{% else %}
+<div class="untriaged-card dash-card card">
+    <div class="ut-left">
+        <span class="ut-icon ut-icon-ok"><i class="fas fa-check"></i></span>
+        <div>
+            <div class="ut-label">미 장애 판정 분류건 · UI</div>
+            <div class="ut-ok-msg">판정 대기 중인 실패가 없습니다 🎉</div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- ── 최근 UI(TAP) 실행 내역 ── -->
+<div class="card">
+    <div class="section-head">
+        <h2 class="card-title" style="margin:0">최근 UI(TAP) 실행 내역</h2>
+        <a href="{% url 'suites:tap_run_list' %}" class="view-all">전체 보기 &rarr;</a>
+    </div>
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Suite</th>
+                    <th scope="col">세션</th>
+                    <th scope="col">상태</th>
+                    <th scope="col">결과</th>
+                    <th scope="col">P / F / Others</th>
+                    <th scope="col">시작</th>
+                    <th scope="col"><span class="sr-only">상세</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tr in recent_tap_runs %}
+                <tr>
+                    <td><strong>{{ tr.tap_suite.name }}</strong></td>
+                    <td class="mono" style="font-size:0.88em">
+                        #{{ tr.session_id }}{% if tr.attempt > 1 %} <span class="text-muted" title="재시도">(시도 {{ tr.attempt }})</span>{% endif %}
+                    </td>
+                    <td>
+                        {% if tr.status == 'running' %}
+                        <span class="status-badge status-running">Running</span>
+                        {% else %}
+                        <span class="status-badge status-na">{{ tr.get_status_display }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if tr.status == 'completed' or tr.status == 'error' or tr.status == 'stopped' %}
+                            {% if tr.status == 'stopped' %}
+                            <span class="status-badge status-na" title="TAP 세션 중단(Stopped) — 장애로 집계하지 않음">ABORTED</span>
+                            {% elif tr.failed == 0 and tr.status != 'error' %}
+                            <span class="status-badge status-pass">PASS</span>
+                            {% elif tr.failure_n or tr.skip_n or tr.untriaged_n %}
+                                {% if tr.failure_n %}<a href="{% url 'suites:tap_run_detail' tr.pk %}?show=failure" class="status-badge no-icon status-fail" style="text-decoration:none" title="장애 판정 케이스만 보기">🔴 장애 {{ tr.failure_n }}</a>{% endif %}
+                                {% if tr.skip_n %}<a href="{% url 'suites:tap_run_detail' tr.pk %}?show=skip" class="status-badge no-icon status-na" style="text-decoration:none" title="Skip 판정 케이스만 보기 (자동화 판정 오류 의심 및 자동화 코드 이슈 추정)">⏭️ Skip {{ tr.skip_n }}</a>{% endif %}
+                                {% if tr.untriaged_n %}<a href="{% url 'suites:tap_run_detail' tr.pk %}?show=pending" class="status-badge status-fail" style="text-decoration:none" title="미분류(판정 대기) 실패 케이스만 보기 — 장애로 집계">FAIL {{ tr.untriaged_n }}</a>{% endif %}
+                            {% else %}
+                            <span class="status-badge status-fail">FAIL</span>
+                            {% endif %}
+                        {% else %}
+                        <span class="text-muted">-</span>
+                        {% endif %}
+                    </td>
+                    <td class="mono" style="font-size:0.88em">
+                        <span class="text-success">{{ tr.passed }}</span> /
+                        <span class="text-danger">{{ tr.failed }}</span> /
+                        <span class="text-muted">{{ tr.others }}</span>
+                        <span class="text-muted"> · {{ tr.total_cases }}</span>
+                    </td>
+                    <td>{{ tr.started_at|date:"m-d H:i" }}</td>
+                    <td><a href="{% url 'suites:tap_run_detail' tr.pk %}" class="btn btn-sm btn-secondary">Detail</a></td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted" style="padding:24px">실행 내역이 없습니다.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+</div>{# /#dash-panel-ui #}
+
 </div>{# /.dash #}
 {% endblock %}
 
@@ -337,19 +505,68 @@
 (function () {
     'use strict';
 
-    /* CDN 로드 실패 가드 — Chart.js 가 없으면 차트 자리에 안내만 남기고 종료
-       (표/카드 등 나머지 화면은 정상 동작). */
-    if (typeof Chart === 'undefined') {
-        document.querySelectorAll('.chart-grid canvas, .chart-grid-2col canvas').forEach(function (c) {
-            c.parentElement.innerHTML = '<p class="text-muted" style="text-align:center;padding:32px 0;font-size:0.82rem">차트 라이브러리(Chart.js CDN)를 불러오지 못했습니다.</p>';
-        });
-        return;
+    /* ══ 1) API / UI 탭 전환 — 클라이언트 전용(리로드 없음). 선택은 서버에 fire-and-forget 저장. ══ */
+    const SET_TAB_URL = "{{ set_tab_url|default:''|escapejs }}";
+    const CSRF_TOKEN  = "{{ csrf_token|escapejs }}";
+    const tabs   = Array.prototype.slice.call(document.querySelectorAll('.dash-tab'));
+    const panels = {};
+    document.querySelectorAll('.dash-panel').forEach(function (p) { panels[p.dataset.panel] = p; });
+    const charts = { api: [], ui: [] };     // 패널별 생성된 Chart 인스턴스 (전환 시 resize)
+    const built  = { api: false, ui: false };  // lazy 초기화 완료 플래그 — 재생성 방지
+
+    function saveTab(name) {
+        if (!SET_TAB_URL) return;
+        try {
+            fetch(SET_TAB_URL, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': CSRF_TOKEN, 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: 'tab=' + encodeURIComponent(name),
+                credentials: 'same-origin',
+            }).catch(function (e) { console.warn('dashboard tab save failed', e); });
+        } catch (e) { console.warn('dashboard tab save failed', e); }
     }
 
-    /* 공통 차트 톤 — glass 배경 위 은은한 그리드/축. */
-    Chart.defaults.color = '#64748b';
-    Chart.defaults.font.family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-    const GRID = 'rgba(99,102,241,0.10)';
+    function activate(name, opts) {
+        if (!panels[name]) return;
+        tabs.forEach(function (t) {
+            const on = t.dataset.tab === name;
+            t.classList.toggle('is-active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+            t.tabIndex = on ? 0 : -1;
+            if (on && opts && opts.focus) t.focus();
+        });
+        Object.keys(panels).forEach(function (k) { panels[k].hidden = (k !== name); });
+        initPanel(name);   // 처음 보일 때만 차트 생성 (보이게 된 뒤라 canvas 크기가 잡힌다)
+        charts[name].forEach(function (c) { try { c.resize(); } catch (e) {} });
+    }
+
+    tabs.forEach(function (t, i) {
+        t.addEventListener('click', function () {
+            if (t.classList.contains('is-active')) return;
+            activate(t.dataset.tab);
+            saveTab(t.dataset.tab);
+        });
+        t.addEventListener('keydown', function (e) {
+            let j = null;
+            if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
+            else if (e.key === 'ArrowLeft') j = (i - 1 + tabs.length) % tabs.length;
+            else if (e.key === 'Home') j = 0;
+            else if (e.key === 'End') j = tabs.length - 1;
+            if (j === null) return;
+            e.preventDefault();
+            activate(tabs[j].dataset.tab, { focus: true });
+            saveTab(tabs[j].dataset.tab);
+        });
+    });
+
+    /* ══ 2) 차트 (Chart.js) ══ */
+    const HAS_CHART = (typeof Chart !== 'undefined');
+    let GRID = 'rgba(99,102,241,0.10)';
+    if (HAS_CHART) {
+        /* 공통 차트 톤 — glass 배경 위 은은한 그리드/축. */
+        Chart.defaults.color = '#64748b';
+        Chart.defaults.font.family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+    }
 
     /* 세로(↓) 그라데이션 채움 생성 — bar 차트용. */
     function vGrad(canvas, top, bottom) {
@@ -367,21 +584,46 @@
         return (sec / 3600).toFixed(1) + 'h';
     }
 
-    /* ── 데이터 파싱 ── */
-    const daily       = JSON.parse(document.getElementById('chart-daily').textContent        || '[]');
-    const suiteStats  = JSON.parse(document.getElementById('chart-suite-stats').textContent  || '[]');
-    const distQuality = JSON.parse(document.getElementById('chart-dist-quality').textContent || '{"pass":0,"fail":0}');
-    const distSkip    = JSON.parse(document.getElementById('chart-dist-skip').textContent    || '{"pass":0,"skip":0}');
+    function readJson(id, fallback) {
+        const el = document.getElementById(id);
+        try { return JSON.parse((el && el.textContent) || fallback); } catch (e) { return JSON.parse(fallback); }
+    }
+    function asArray(v) { return Array.isArray(v) ? v : []; }
+    function asObj(v)   { return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
+
+    const EMPTY_HTML = '<div class="empty-state"><p class="empty-state-title">데이터가 없습니다.</p></div>';
+
+    /* 패널별 설정 — 데이터(json_script id)·canvas id·드릴다운 URL 만 다르고 빌더는 공용. */
+    const CFG = {
+        api: {
+            dailyJson: 'chart-daily', suiteJson: 'chart-suite-stats',
+            dailyCanvas: 'chart-daily-bar', suiteCanvas: 'chart-suite-hbar',
+            dailyUrl: '{% url "suites:run_list" %}', suiteUrl: '{% url "suites:run_list" %}',
+            passParam: 'pass', failParam: 'fail',   // suites:run_list 의 result 값
+            donutUrl: '{% url "suites:job_run_list" %}',
+            qualityJson: 'chart-dist-quality-api', skipJson: 'chart-dist-skip-api',
+            qualityCanvas: 'chart-dist-quality-api-canvas', skipCanvas: 'chart-dist-skip-api-canvas',
+            qualityTotal: 'doughnut-quality-api-total', skipTotal: 'doughnut-skip-api-total',
+        },
+        ui: {
+            dailyJson: 'chart-daily-ui', suiteJson: 'chart-suite-stats-ui',
+            dailyCanvas: 'chart-daily-bar-ui', suiteCanvas: 'chart-suite-hbar-ui',
+            dailyUrl: '{% url "suites:tap_run_list" %}', suiteUrl: '{% url "suites:tap_run_list" %}',
+            passParam: 'success', failParam: 'failure',  // suites:tap_run_list 의 result 값
+            donutUrl: '{% url "suites:tap_run_list" %}',
+            qualityJson: 'chart-dist-quality-ui', skipJson: 'chart-dist-skip-ui',
+            qualityCanvas: 'chart-dist-quality-ui-canvas', skipCanvas: 'chart-dist-skip-ui-canvas',
+            qualityTotal: 'doughnut-quality-ui-total', skipTotal: 'doughnut-skip-ui-total',
+        },
+    };
 
     /* ── a) 일별 stacked bar (14일) — 그라데이션 채움 ── */
-    (function buildDailyBar() {
-        const ctx = document.getElementById('chart-daily-bar');
+    function buildDailyBar(name, cfg) {
+        const ctx = document.getElementById(cfg.dailyCanvas);
         if (!ctx) return;
-        if (!daily.length) {
-            ctx.parentElement.innerHTML = '<p class="text-muted" style="text-align:center;padding:32px 0;font-size:0.82rem">데이터가 없습니다.</p>';
-            return;
-        }
-        new Chart(ctx, {
+        const daily = asArray(readJson(cfg.dailyJson, '[]'));
+        if (!daily.length) { ctx.parentElement.innerHTML = EMPTY_HTML; return; }
+        const chart = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: daily.map(d => d.label),
@@ -411,9 +653,8 @@
                     const el = els[0];
                     const d = daily[el.index];
                     if (!d || !d.date) return;
-                    const dateParam = encodeURIComponent(d.date);
-                    const result = el.datasetIndex === 0 ? 'pass' : 'fail';
-                    window.location.href = '{% url "suites:run_list" %}?result=' + result + '&date=' + dateParam;
+                    const result = el.datasetIndex === 0 ? cfg.passParam : cfg.failParam;
+                    window.location.href = cfg.dailyUrl + '?result=' + result + '&date=' + encodeURIComponent(d.date);
                 },
                 onHover: function (evt, els) {
                     evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
@@ -436,24 +677,22 @@
                 },
             },
         });
-    })();
+        charts[name].push(chart);
+    }
 
     /* ── b) Suite별 horizontal bar (14일) — pass rate 구간별 색상 (녹/노/빨) ── */
-    (function buildSuiteHBar() {
-        const ctx = document.getElementById('chart-suite-hbar');
+    function buildSuiteHBar(name, cfg) {
+        const ctx = document.getElementById(cfg.suiteCanvas);
         if (!ctx) return;
-        if (!suiteStats.length) {
-            ctx.parentElement.innerHTML = '<p class="text-muted" style="text-align:center;padding:32px 0;font-size:0.82rem">데이터가 없습니다.</p>';
-            return;
-        }
-        // pass_rate 구간을 한눈에 — 반투명 그라데이션이 색을 흐리게 만들어
-        // 구분이 안 됐던 문제(평범) 해소: 선명한 단색으로 복원.
+        const suiteStats = asArray(readJson(cfg.suiteJson, '[]'));
+        if (!suiteStats.length) { ctx.parentElement.innerHTML = EMPTY_HTML; return; }
+        // pass_rate 구간을 한눈에 — 선명한 단색.
         const colors = suiteStats.map(s => {
             if (s.pass_rate >= 90) return '#22c55e';  // 녹색 (≥90%)
             if (s.pass_rate >= 50) return '#f59e0b';  // 노랑 (50~89%)
             return '#ef4444';                          // 빨강 (<50%)
         });
-        new Chart(ctx, {
+        const chart = new Chart(ctx, {
             type: 'bar',
             data: {
                 labels: suiteStats.map(s => s.name),
@@ -473,7 +712,7 @@
                     if (!els.length) return;
                     const s = suiteStats[els[0].index];
                     if (!s || !s.suite_id) return;
-                    window.location.href = '{% url "suites:run_list" %}?suite=' + encodeURIComponent(s.suite_id);
+                    window.location.href = cfg.suiteUrl + '?suite=' + encodeURIComponent(s.suite_id);
                 },
                 onHover: function (evt, els) {
                     evt.native.target.style.cursor = els.length ? 'pointer' : 'default';
@@ -506,28 +745,25 @@
                 },
             },
         });
-    })();
+        charts[name].push(chart);
+    }
 
     /* ── 공통 doughnut 빌더 ── */
     /* sliceLinks: 길이 2 배열 — 각 슬라이스 클릭 시 이동할 URL. 생략 시 드릴다운 없음. */
-    function buildDoughnut(canvasId, totalElId, labels, colors, values, sliceLinks) {
+    function buildDoughnut(name, canvasId, totalElId, labels, colors, values, sliceLinks) {
         const ctx = document.getElementById(canvasId);
         if (!ctx) return;
         const total = values.reduce(function (s, v) { return s + (v || 0); }, 0);
 
-        // 가운데 = Pass Rate (values[0] = 패스). 두 도넛 모두 패스 비율을 headline 로 노출.
-        // 소수점 3자리 고정 표기 — 99.9% 대에서의 미세한 변화도 보이게.
-        const passRate = total ? (values[0] / total * 100).toFixed(3) : '0.000';
-        const centerEl = document.getElementById(totalElId);
-        if (centerEl) centerEl.textContent = passRate + '%';
-
+        // 데이터 0 건 — 통과율 0 퍼센트 와 구분: «—» + «데이터 없음» (서버가 이미 그리지만 방어적으로 한 번 더).
         if (!total) {
-            /* 가운데 라벨 숨기고 안내 텍스트만 */
-            const wrap = ctx.parentElement;
-            wrap.innerHTML = '<p class="text-muted" style="text-align:center;padding:32px 0;font-size:0.82rem">데이터가 없습니다.</p>';
+            ctx.parentElement.innerHTML = '<div class="empty-state"><p class="empty-state-title"><span aria-hidden="true">\u2014</span> 데이터 없음</p></div>';
             return;
         }
-        new Chart(ctx, {
+        // 가운데 = Pass Rate (values[0] = 패스). 소수점 3자리 고정 표기 — 99.9% 대 변화도 보이게.
+        const centerEl = document.getElementById(totalElId);
+        if (centerEl) centerEl.textContent = (values[0] / total * 100).toFixed(3) + '%';
+        const chart = new Chart(ctx, {
             type: 'doughnut',
             data: {
                 labels: labels,
@@ -568,27 +804,38 @@
                 },
             },
         });
+        charts[name].push(chart);
     }
 
-    /* ── d) 서비스 품질 지표 doughnut (패스 / 장애) ── */
-    buildDoughnut(
-        'chart-dist-quality-canvas',
-        'doughnut-quality-total',
-        ['Pass', 'Failure'],
-        ['#10b981', '#f43f5e'],
-        [distQuality.pass || 0, distQuality.fail || 0],
-        ['{% url "suites:job_run_list" %}?result=success', '{% url "suites:job_run_list" %}?result=failure']
-    );
+    /* ── 패널 lazy 초기화 — 활성 탭은 로드 시, 비활성 탭은 첫 전환 시 1회만. ── */
+    function initPanel(name) {
+        if (built[name]) return;
+        built[name] = true;
+        const cfg = CFG[name];
+        if (!HAS_CHART) {
+            /* CDN 로드 실패 가드 — 차트 자리에 안내만 남긴다(표/카드 등 나머지는 정상). */
+            panels[name].querySelectorAll('canvas').forEach(function (c) {
+                c.parentElement.innerHTML = '<div class="empty-state" role="status"><p class="empty-state-title">차트 라이브러리(Chart.js CDN)를 불러오지 못했습니다.</p><p class="empty-state-hint">아래 «표로 보기» 에서 같은 데이터를 확인할 수 있습니다.</p></div>';
+            });
+            return;
+        }
+        buildDailyBar(name, cfg);
+        buildSuiteHBar(name, cfg);
+        const q = asObj(readJson(cfg.qualityJson, '{"pass":0,"fail":0}'));
+        const s = asObj(readJson(cfg.skipJson,    '{"pass":0,"skip":0}'));
+        buildDoughnut(name, cfg.qualityCanvas, cfg.qualityTotal,
+            ['Pass', 'Failure'], ['#10b981', '#f43f5e'],
+            [q.pass || 0, q.fail || 0],
+            [cfg.donutUrl + '?result=success', cfg.donutUrl + '?result=failure']);
+        buildDoughnut(name, cfg.skipCanvas, cfg.skipTotal,
+            ['Pass', 'Skip'], ['#10b981', '#f59e0b'],
+            [s.pass || 0, s.skip || 0],
+            [cfg.donutUrl + '?result=success', cfg.donutUrl + '?result=skip']);
+    }
 
-    /* ── e) 퀄리티게이트 품질 지표 doughnut (패스 / Skip) ── */
-    buildDoughnut(
-        'chart-dist-skip-canvas',
-        'doughnut-skip-total',
-        ['Pass', 'Skip'],
-        ['#10b981', '#f59e0b'],
-        [distSkip.pass || 0, distSkip.skip || 0],
-        ['{% url "suites:job_run_list" %}?result=success', '{% url "suites:job_run_list" %}?result=skip']
-    );
+    /* 초기 활성 탭만 즉시 빌드 (서버가 hidden 처리한 반대편은 첫 전환 때). */
+    const activeTab = (tabs.filter(function (t) { return t.classList.contains('is-active'); })[0] || tabs[0] || {dataset:{tab:'api'}}).dataset.tab;
+    initPanel(activeTab);
 })();
 </script>
 {% endblock %}

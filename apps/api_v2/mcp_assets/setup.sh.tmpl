@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# QG MCP 설치 스크립트 (macOS/Linux) — 포털 서버가 아래 값들(BASE_URL/SERVER_URL/API_KEY/USERNAME/ROLE 자리표시자)을 치환해서 내려줍니다.
+# user=@@USERNAME@@ role=@@ROLE@@
+# 이 스크립트에는 사용자 전용 API 키가 포함돼 있습니다. 파일로 저장/공유하지 말고 `curl ... | bash` 로만 실행하세요.
+set -euo pipefail
+umask 077
+
+# 전체를 main 함수로 감싸 마지막 줄(main "$@")까지 내려받아야만 실행된다 — curl 이 도중에 끊겨도 부분 실행되지 않는다.
+main() {
+
+# --- 서버가 치환하는 값 (키는 화면/로그에 출력하지 않음) ---
+_QG_BASE_URL='@@BASE_URL@@'
+_QG_SERVER_URL='@@SERVER_URL@@'
+_QG_API_KEY='@@API_KEY@@'
+
+QG_DIR="$HOME/.qg-mcp"
+QG_SCRIPT="$QG_DIR/qg_mcp.py"
+
+say()  { printf '%s\n' "$*"; }
+fail() { printf '\n[오류] %s\n' "$*" >&2; unset _QG_API_KEY || true; exit 1; }
+
+say "QG MCP 설치를 시작합니다. (대상: @@USERNAME@@)"
+say ""
+
+# ---------------------------------------------------------------- [1/4] uv
+say "[1/4] uv(파이썬 실행 도구) 확인 중..."
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then
+  say "      uv 가 없어 설치합니다. (https://astral.sh/uv)"
+  command -v curl >/dev/null 2>&1 || fail "curl 이 필요합니다. curl 을 설치한 뒤 다시 실행하세요."
+  if ! curl -LsSf https://astral.sh/uv/install.sh 2>/dev/null | sh >/dev/null 2>&1; then
+    fail "uv 설치에 실패했습니다. 네트워크/프록시를 확인하거나 https://docs.astral.sh/uv/ 안내대로 uv 를 직접 설치한 뒤 이 명령을 다시 실행하세요."
+  fi
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  command -v uv >/dev/null 2>&1 || fail "uv 설치 후에도 uv 를 찾을 수 없습니다. 새 터미널을 열어 이 명령을 다시 실행하세요."
+fi
+say "      OK ($(uv --version 2>/dev/null || echo uv))"
+# 사내 SSL 검사 프록시 등 OS 인증서 저장소에만 있는 루트 CA 를 uv 도 쓰도록 한다 (의존성 내려받기 SSL 오류 방지).
+export UV_NATIVE_TLS=1 UV_SYSTEM_CERTS=1
+
+# ------------------------------------------------- [2/4] MCP 서버 파일 내려받기
+say "[2/4] QG MCP 서버를 내려받는 중... ($QG_DIR)"
+mkdir -p "$QG_DIR"
+chmod 700 "$QG_DIR"
+_tmp="$QG_SCRIPT.download.$$"
+if ! curl -fsSL "$_QG_SERVER_URL" -o "$_tmp"; then
+  rm -f "$_tmp"
+  fail "MCP 서버 파일을 내려받지 못했습니다. 사내 네트워크/VPN 연결과 포털 주소를 확인하세요."
+fi
+_head="$(head -c 200 "$_tmp" 2>/dev/null || true)"
+case "$_head" in
+  *python*) ;;
+  *) rm -f "$_tmp"
+     fail "내려받은 MCP 서버 파일이 올바르지 않습니다. (로그인 페이지 등이 응답됐을 수 있음) 포털 주소를 확인하세요." ;;
+esac
+mv -f "$_tmp" "$QG_SCRIPT"
+chmod 600 "$QG_SCRIPT"
+say "      의존성(mcp, httpx)을 미리 받는 중... (처음 한 번은 1분 정도 걸릴 수 있습니다)"
+_warm_rc=0
+_warm_out="$(uv run --script "$QG_SCRIPT" --help 2>&1 </dev/null)" || _warm_rc=$?
+if [ "$_warm_rc" -ne 0 ]; then
+  printf '%s\n' "$_warm_out" | tail -n 8 >&2
+  case "$_warm_out" in
+    *ertificate*|*SSL*|*TLS*) say "      -> SSL/인증서 오류로 보입니다. 사내 보안 프록시면 IT 의 루트 CA(PEM)를 SSL_CERT_FILE 로 지정하고 다시 실행하세요. (예: SSL_CERT_FILE=/path/ca.pem)" ;;
+  esac
+  fail "MCP 서버 실행 준비(의존성 설치)에 실패했습니다. 위 오류를 확인하세요."
+fi
+say "      OK"
+
+# ------------------------------------------------------- [3/4] AI 도구에 등록
+say "[3/4] 설치된 AI 도구에 QG 를 등록하는 중..."
+# 키는 환경변수로만 전달한다 (명령줄 인자/echo 금지).
+_rc=0
+_out="$(QG_BASE_URL="$_QG_BASE_URL" QG_API_KEY="$_QG_API_KEY" PYTHONIOENCODING=utf-8 \
+        uv run --script "$QG_SCRIPT" install 2>&1 </dev/null)" || _rc=$?
+printf '%s\n' "$_out" | grep -v '^QG_REGISTERED=' || true
+[ "$_rc" -eq 0 ] || fail "AI 도구 등록 단계가 실패했습니다 (코드 $_rc)."
+REGISTERED="$(printf '%s\n' "$_out" | grep '^QG_REGISTERED=' | tail -n 1 | cut -d= -f2- | tr -d '[:space:]' || true)"
+
+# ----------------------------------------------- [4/4] 연결 확인 + 포털 보고
+say "[4/4] 연결을 확인하고 포털에 결과를 보고하는 중..."
+_rc=0
+QG_BASE_URL="$_QG_BASE_URL" QG_API_KEY="$_QG_API_KEY" PYTHONIOENCODING=utf-8 \
+  uv run --script "$QG_SCRIPT" check --report-registered "$REGISTERED" </dev/null || _rc=$?
+unset _QG_API_KEY
+
+say ""
+if [ "$_rc" -ne 0 ]; then
+  say "[경고] 연결 확인에 실패했습니다. 위 메시지를 확인하세요. (포털의 MCP 연동 화면에서 다시 시도할 수 있습니다)"
+  exit 1
+fi
+say "=============================================================="
+if [ -n "$REGISTERED" ]; then
+  say " 설치 완료. 등록된 AI 도구: $REGISTERED"
+  say " -> 해당 AI 도구를 완전히 종료한 뒤 다시 시작하세요."
+  say ""
+  say " 사용 예 (AI 도구 대화창에서):"
+  say "   \"QG 에서 최근 실패한 Run 알려줘\""
+  say "   \"QG 게이트 목록 보여줘\""
+else
+  say " MCP 서버 준비는 끝났지만 등록할 AI 도구를 찾지 못했습니다."
+  say " Claude Code / Claude Desktop / Cursor / Codex 중 하나를 설치한 뒤 이 명령을 다시 실행하세요."
+fi
+say "=============================================================="
+}
+
+main "$@"

@@ -2,6 +2,32 @@
 
 {% block title %}Suite Runs - Quality Gate Portal{% endblock %}
 
+{% block extra_head %}
+<style>
+/* Suite Runs 목록 — 적용 조건 칩·정렬 헤더·범례 (페이지 로컬). 색은 gray/primary 변수라 라이트/다크 공용. */
+.rl-chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:-8px 0 8px; font-size:.85rem; }
+.rl-chip { display:inline-flex; align-items:center; gap:6px; padding:3px 6px 3px 10px; border-radius:999px;
+    background:var(--gray-100); border:1px solid var(--gray-300); color:var(--gray-800); font-size:.85rem; }
+.rl-chip a { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%;
+    color:var(--gray-700); text-decoration:none; font-weight:700; line-height:1; }
+.rl-chip a:hover, .rl-chip a:focus-visible { background:var(--gray-300); outline:2px solid var(--primary); outline-offset:1px; }
+.rl-meta { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:center; margin:0 0 10px; font-size:.85rem; }
+.rl-warn { color:var(--gray-800); border:1px solid var(--gray-400); background:var(--gray-100); padding:2px 8px; border-radius:6px; }
+.rl-sort { color:inherit; text-decoration:none; white-space:nowrap; }
+.rl-sort:hover, .rl-sort:focus-visible { text-decoration:underline; outline:2px solid var(--primary); outline-offset:2px; }
+.rl-sort .rl-arrow { font-size:.8rem; }
+.rl-legend { margin:0 0 12px; font-size:.85rem; }
+.rl-legend summary { cursor:pointer; width:fit-content; }
+.rl-legend dl { margin:8px 0 0; display:grid; grid-template-columns:max-content 1fr; gap:4px 12px; }
+.rl-legend dt { font-weight:600; }
+.rl-legend dd { margin:0; }
+.rl-info { cursor:help; font-size:.8rem; }
+.rl-pager { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:center; margin:12px 0 0; font-size:.9rem; }
+.rl-pager .rl-page-cur { font-weight:700; padding:4px 10px; border:2px solid var(--gray-500); border-radius:6px; }
+.rl-pager .rl-page-off { color:var(--gray-500); padding:4px 10px; border:1px dashed var(--gray-300); border-radius:6px; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="page-header">
     <h1>Suite Runs</h1>
@@ -61,8 +87,41 @@
         <input type="date" name="date" value="{{ f_date }}" class="form-input">
     </div>
     <button type="submit" class="btn btn-primary"><i class="fas fa-filter"></i> 필터</button>
-    {% if f_date %}<a href="{% url 'suites:run_list' %}" class="btn btn-secondary" title="날짜 등 필터 초기화">초기화</a>{% endif %}
+    {% if f_sort %}<input type="hidden" name="sort" value="{{ f_sort }}">{% endif %}
+    {% if has_filters %}<a href="{{ reset_url }}" class="btn btn-secondary" title="적용된 필터를 모두 해제">초기화</a>{% endif %}
 </form>
+
+<div class="rl-chips" role="group" aria-label="적용된 조건">
+    <span class="text-muted">적용 조건:</span>
+    {% for c in chips %}
+    <span class="rl-chip">{{ c.name }}: {{ c.value }}
+        <a href="{{ c.remove_url }}" aria-label="{{ c.name }} 필터 제거 ({{ c.value }})" title="{{ c.name }} 필터 제거">&times;</a></span>
+    {% empty %}
+    <span class="rl-chip" style="padding-right:10px">전체</span>
+    {% endfor %}
+</div>
+<div class="rl-meta">
+    <strong>이 페이지 {{ total_count }}건</strong>
+    <span class="text-muted">{{ page }} 페이지 (페이지당 최대 {{ page_size }}건)</span>
+    {% if has_next %}<span class="rl-warn" role="status">다음 페이지에 더 있습니다</span>{% endif %}
+    <span class="text-muted">정렬: {{ sort_label }}</span>
+</div>
+
+<details class="rl-legend">
+    <summary>상태·결과란?</summary>
+    <dl>
+        <dt>상태</dt>
+        <dd>실행 진행 단계 — <strong>대기</strong> / <strong>실행 중</strong> / <strong>완료</strong>.</dd>
+        <dt>결과</dt>
+        <dd>완료된 Run 의 판정 —
+            <strong>PASS</strong> 실패 Job 없음 /
+            <strong>FAIL</strong> 실제 장애만 (Skip·중단 제외) /
+            <strong>SKIP</strong> Triage 로 Skip 분류 /
+            <strong>중단</strong> (장애로 집계 안 함). 완료 전에는 «-».</dd>
+        <dt>통과 / 실패 / 전체</dt>
+        <dd>실패 숫자는 Skip·중단을 포함한 원시 실패 Job 수 — 결과 배지는 실제 장애 기준입니다.</dd>
+    </dl>
+</details>
 
 <div class="card">
     <div class="table-wrapper">
@@ -71,11 +130,12 @@
                 <tr>
                     <th>#</th>
                     <th>Suite</th>
-                    <th>상태</th>
-                    <th>결과</th>
-                    <th>Pass / Fail / Total</th>
+                    <th>상태 <span class="rl-info" title="실행 진행 단계 (대기 / 실행 중 / 완료)" aria-label="상태 설명: 실행 진행 단계">ⓘ</span></th>
+                    <th>결과 <span class="rl-info" title="완료된 Run 의 판정 (PASS 실패 Job 없음 / FAIL 실제 장애만 / SKIP / 중단)" aria-label="결과 설명: 완료된 Run 의 판정">ⓘ</span></th>
+                    <th>통과 / <a class="rl-sort" href="{{ sort_links.failed.url }}" aria-label="실패 건수순 정렬 (현재: {% if sort_links.failed.state == 'desc' %}내림차순{% else %}정렬 안 함{% endif %})" title="실패 Job 많은 순 정렬 (Skip·중단 포함 원시 실패 수)">실패{% if sort_links.failed.state == 'desc' %} <span class="rl-arrow">▼ 많은 순</span>{% endif %}</a> / 전체</th>
                     <th>트리거</th>
-                    <th>시작</th>
+                    <th aria-sort="{{ sort_links.started.aria }}"><a class="rl-sort" href="{{ sort_links.started.url }}" title="시작 시각 (KST, Asia/Seoul) 기준 정렬">시작 (KST){% if sort_links.started.state == 'desc' %} <span class="rl-arrow">▼ 최신순</span>{% elif sort_links.started.state == 'asc' %} <span class="rl-arrow">▲ 오래된순</span>{% endif %}</a></th>
+                    <th aria-sort="{{ sort_links.duration.aria }}"><a class="rl-sort" href="{{ sort_links.duration.url }}" title="소요시간 = 완료 시각 − 시작 시각 (미완료는 뒤로)">소요시간{% if sort_links.duration.state == 'desc' %} <span class="rl-arrow">▼ 긴 순</span>{% elif sort_links.duration.state == 'asc' %} <span class="rl-arrow">▲ 짧은 순</span>{% endif %}</a></th>
                     <th></th>
                 </tr>
             </thead>
@@ -93,7 +153,11 @@
                     <td>{{ run.suite.name }}</td>
                     <td>
                         {% if run.status == 'running' %}
-                        <span class="status-badge status-running">Running</span>
+                        <span class="status-badge status-running">실행 중</span>
+                        {% elif run.status == 'pending' %}
+                        <span class="status-badge status-pending">대기</span>
+                        {% elif run.status == 'completed' %}
+                        <span class="status-badge status-done">완료</span>
                         {% else %}
                         <span class="status-badge status-na">{{ run.get_status_display }}</span>
                         {% endif %}
@@ -105,7 +169,7 @@
                             {% elif run.triage_result == 'skip' %}
                             <span class="status-badge status-na" title="Slack Triage — 자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip 분류">SKIP</span>
                             {% elif run.triage_result == 'aborted' %}
-                            <span class="status-badge status-na" title="실패 Job 이 전부 중단(ABORTED) — 스케줄 정지/취소 등. 장애로 집계하지 않음">ABORTED</span>
+                            <span class="status-badge status-na" title="실패 Job 이 전부 중단 — 스케줄 정지/취소 등. 장애로 집계하지 않음">중단</span>
                             {% else %}
                             <span class="status-badge status-pass">PASS</span>
                             {% endif %}
@@ -113,7 +177,7 @@
                         <span class="text-muted">-</span>
                         {% endif %}
                     </td>
-                    <td class="mono">{{ run.passed_jobs }} / {{ run.failed_jobs }} / {{ run.total_jobs }}</td>
+                    <td class="mono" title="Skip·중단을 포함한 원시 실패 Job 수 — 결과 배지는 실제 장애 기준">{{ run.passed_jobs }} / {{ run.failed_jobs }} / {{ run.total_jobs }}</td>
                     <td>
                         {% if run.triggered_by %}
                         {{ run.triggered_by.username }}
@@ -121,14 +185,38 @@
                         <span class="text-muted" title="Reliability 스케줄 등 자동 트리거 (트리거 주체 없음)">스케줄/자동</span>
                         {% endif %}
                     </td>
-                    <td>{{ run.started_at|date:"m-d H:i" }}</td>
-                    <td><a href="{% url 'suites:run_detail' run.pk %}" class="btn btn-sm btn-secondary">Detail</a></td>
+                    <td class="mono">{{ run.started_at|date:"Y-m-d H:i"|default:"-" }}</td>
+                    <td class="mono">{{ run.duration_text }}{% if run.duration_running %} <span class="text-muted" style="font-size:.8rem">(진행 중)</span>{% endif %}</td>
+                    <td>{# 현재 필터 유지 — 상세의 «Suite Runs 목록으로» 가 ?next 를 검증해 되돌아온다(SCRIPT_NAME 포함 전체 경로) #}<a href="{% url 'suites:run_detail' run.pk %}?next={{ request.get_full_path|urlencode:'' }}" class="btn btn-sm btn-secondary" aria-label="{{ run.suite.name }} Run 상세 보기">상세</a></td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="8" class="text-muted" style="text-align:center;padding:24px">표시할 Run 이 없습니다.</td></tr>
+                <tr><td colspan="9">
+                    <div class="empty-state">
+                        {% if has_prev %}
+                        <div class="empty-state-title">이 페이지에 표시할 Run 이 없습니다</div>
+                        <div class="empty-state-hint">마지막 페이지를 지났거나 그 사이 이력이 정리되었습니다.</div>
+                        <a href="{{ first_page_url }}" class="btn btn-secondary">첫 페이지로</a>
+                        {% elif has_filters %}
+                        <div class="empty-state-title">조건에 맞는 Run 이 없습니다</div>
+                        <div class="empty-state-hint">적용 조건을 바꾸거나 모두 해제해 보세요.</div>
+                        <a href="{{ reset_url }}" class="btn btn-secondary">필터 초기화</a>
+                        {% else %}
+                        <div class="empty-state-title">표시할 Run 이 없습니다.</div>
+                        <div class="empty-state-hint">Suite 를 실행하면 이곳에 이력이 쌓입니다.</div>
+                        {% endif %}
+                    </div>
+                </td></tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
 </div>
+
+{% if has_prev or has_next %}
+<nav class="rl-pager" aria-label="페이지 이동">
+    {% if has_prev %}<a href="{{ prev_url }}" class="btn btn-sm btn-secondary" rel="prev">&lsaquo; 이전 페이지</a>{% else %}<span class="rl-page-off" aria-disabled="true">&lsaquo; 이전 페이지 없음</span>{% endif %}
+    <span class="rl-page-cur" aria-current="page">{{ page }} 페이지</span>
+    {% if has_next %}<a href="{{ next_url }}" class="btn btn-sm btn-secondary" rel="next">다음 페이지 &rsaquo;</a>{% else %}<span class="rl-page-off" aria-disabled="true">마지막 페이지</span>{% endif %}
+</nav>
+{% endif %}
 {% endblock %}

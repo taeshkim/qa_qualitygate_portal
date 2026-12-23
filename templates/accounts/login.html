@@ -9,7 +9,7 @@
         /* 저장된 테마(base.html 과 동일 키)를 첫 페인트 전에 적용 */
         try { if (localStorage.getItem('qg-theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark'); } catch (e) {}
     </script>
-    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261009a">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261221b">
 </head>
 <body>
     <div class="login-container">
@@ -77,7 +77,7 @@
             </form>
 
             <div style="margin-top:16px;text-align:center">
-                <a href="{% url 'accounts:signup' %}" style="color:var(--primary);font-size:0.9rem">
+                <a href="{% url 'accounts:signup' %}" style="color:var(--primary-text);font-size:0.9rem">
                     계정이 없으신가요? 회원가입
                 </a>
             </div>

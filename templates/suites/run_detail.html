@@ -1,22 +1,59 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ suite_run.suite.name }}{% if suite_run.seq_no %} #{{ suite_run.seq_no }}{% endif %} - Quality Gate Portal{% endblock %}
 
 {% block content %}
+<style>
+/* 페이지 로컬 — 폴링은 #run-status 의 innerHTML 만 교체하므로 «실패만 보기» 상태는 컨테이너 클래스(.fail-only)에 둔다. */
+#run-status.fail-only tr.jr-row:not(.jr-bad),
+#run-status.fail-only tr.jr-empty { display: none; }
+#run-status tr.jr-nofail-row { display: none; }
+#run-status.fail-only tr.jr-nofail-row { display: table-row; }
+/* 실패 요약 배너·실패 행 강조 (폴링 프래그먼트가 매번 <style> 을 다시 주입하지 않도록 여기에 둔다) */
+/* 폴링 상태줄 — 갱신 시각·자동 갱신 상태 (오류 배너/갱신 중 표시는 전역 .poll-error / .loading-indicator) */
+.run-pollbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 12px; font-size: .85rem; color: var(--gray-500); }
+.run-pollbar #run-poll-time { color: var(--gray-700); font-weight: 600; }
+.fail-summary { border-left: 4px solid var(--danger); margin-bottom: 20px; }
+.fail-summary.fail-summary-soft { border-left-color: var(--gray-400, #9ca3af); }
+.fail-summary ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.fail-summary li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--gray-200, #e5e7eb); }
+.fail-summary li:first-child { border-top: 0; }
+.fail-summary .fs-stage { font-size: .85rem; }
+.fail-summary .fs-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+tr.jr-row.jr-bad > td:first-child { box-shadow: inset 4px 0 0 var(--danger); }
+tr.jr-row.jr-bad { background: color-mix(in srgb, var(--danger) 7%, transparent); }
+tr.jr-row.jr-bad.jr-kind-skip > td:first-child,
+tr.jr-row.jr-bad.jr-kind-aborted > td:first-child { box-shadow: inset 4px 0 0 var(--gray-400, #9ca3af); }
+tr.jr-row.jr-bad.jr-kind-skip,
+tr.jr-row.jr-bad.jr-kind-aborted { background: color-mix(in srgb, var(--gray-400, #9ca3af) 10%, transparent); }
+</style>
 <div class="page-header">
     <h1>Suite Run: {{ suite_run.suite.name }}{% if suite_run.seq_no %} <span class="text-muted mono" style="font-size:0.75em">#{{ suite_run.seq_no }}</span>{% endif %}</h1>
     <div style="display:flex;gap:8px;align-items:center">
+        <a href="{{ back_to_list_url }}" class="btn btn-secondary" id="back-to-run-list">
+            <i class="fas fa-list"></i> Suite Runs 목록으로
+        </a>
         <a href="{% url 'suites:suite_detail' suite_run.suite.pk %}" class="btn btn-secondary">
             <i class="fas fa-arrow-left"></i> Back to Suite
         </a>
     </div>
 </div>
 
+<div class="run-pollbar" id="run-pollbar" data-target="run-status">
+    <span id="run-poll-time" data-time="{{ fetched_at|date:'H:i:s' }}" aria-live="polite" aria-atomic="true">마지막 갱신 {{ fetched_at|date:"H:i:s" }} KST</span>
+    <span id="run-poll-mode">{% if suite_run.status != "completed" %}· 자동 갱신 중(5초){% else %}· 완료 — 자동 갱신 중지{% endif %}</span>
+    <span class="loading-indicator" id="run-poll-loading" style="display:none">갱신 중…</span>
+</div>
+<div id="run-poll-error" class="poll-error" role="alert" style="display:none"></div>
+
 <div id="run-status"
      {% if suite_run.status != "completed" %}
      hx-get="{% url 'suites:run_status_fragment' suite_run.pk %}"
      hx-trigger="every 5s"
      hx-swap="innerHTML"
+     hx-sync="this:drop"
+     hx-request='{"timeout":15000}'
      {% endif %}>
     {% include "suites/_run_status.html" %}
 </div>
@@ -47,6 +84,28 @@
         });
     });
 
+    // «실패만 보기» 토글 — 상태는 #run-status(폴링 대상 바깥 속성 유지) 의 .fail-only 클래스.
+    // 버튼은 프래그먼트 안이라 swap 마다 새로 그려지므로 aria-pressed 를 재적용한다.
+    function syncFailOnly() {
+        const box = document.getElementById('run-status');
+        if (!box) return;
+        const on = box.classList.contains('fail-only');
+        box.querySelectorAll('[data-fail-toggle]').forEach(b => {
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+            b.classList.toggle('btn-primary', on);
+            b.classList.toggle('btn-secondary', !on);
+        });
+    }
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest && e.target.closest('[data-fail-toggle]');
+        if (!btn) return;
+        const box = document.getElementById('run-status');
+        if (box) { box.classList.toggle('fail-only'); syncFailOnly(); }
+    });
+    document.body.addEventListener('htmx:afterSwap', (e) => {
+        if (e.target && e.target.id === 'run-status') syncFailOnly();
+    });
+
     // htmx 로 프래그먼트 갱신 시 터미널 도달 감지하고 watcher 정리
     document.body.addEventListener('htmx:afterSwap', (e) => {
         if (!e.target || e.target.id !== 'run-status') return;
@@ -59,4 +118,5 @@
     });
 })();
 </script>
+<script src="{% static 'js/run_poll_status.js' %}?v=20261221a"></script>
 {% endblock %}

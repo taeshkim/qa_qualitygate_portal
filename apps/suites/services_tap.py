@@ -131,8 +131,7 @@ def poll_tap_run(run: TapRun, client: TapClient | None = None) -> None:
     if st.get("terminal"):
         try:
             detail = client.run_detail(run.session_id)
-            run.raw_cases_json = detail.get("cases") or []
-            run.save(update_fields=["raw_cases_json"])
+            run.set_cases(detail.get("cases") or [])
         except TapError as e:
             logger.warning("TAP run %s 상세 저장 실패: %s", run.session_id, e)
         if was_active:

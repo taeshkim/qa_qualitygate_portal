@@ -1,0 +1,3 @@
+{# 실패 스텝 판정 건수 배지 — include 시 `steps`(= job_run.failed_steps.all) 를 넘긴다. 스텝 행이 없으면 아무것도 출력하지 않는다. #}
+{% regroup steps|dictsort:"verdict" by verdict as step_groups %}
+{% for g in step_groups %}{% if g.grouper == "failure" %}<span class="status-badge no-icon status-fail" style="margin-right:3px" title="장애로 판정된 실패 스텝 {{ g.list|length }}건">🔴 {{ g.list|length }}</span>{% elif g.grouper == "skip" %}<span class="status-badge no-icon status-na" style="margin-right:3px" title="Skip(자동화 판정 오류 의심) 로 판정된 실패 스텝 {{ g.list|length }}건">⏭️ {{ g.list|length }}</span>{% else %}<span class="status-badge no-icon status-fail" style="margin-right:3px;opacity:.75" title="판정 대기 중인 실패 스텝 {{ g.list|length }}건">미분류 {{ g.list|length }}</span>{% endif %}{% endfor %}

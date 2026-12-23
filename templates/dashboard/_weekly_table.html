@@ -1,0 +1,31 @@
+{# Weekly 환경별 표 1개 — with t(env, label, days, totals, pending) #}
+<div class="card">
+    <div class="table-wrapper">
+        <table class="table wk-table">
+            <thead>
+                <tr>
+                    <th scope="col">구분</th>
+                    {% for d in t.days %}
+                    <th scope="col" class="{% if d.state == 'today' %}wk-today{% endif %}">
+                        {{ d.label }}<span class="wk-date">{{ d.date_label }}{% if d.state == 'today' %} · 오늘{% endif %}</span>
+                    </th>
+                    {% endfor %}
+                    <th scope="col" class="wk-sum">합계</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% include "dashboard/_weekly_rows.html" with t=t indent=False %}
+                {% for b in t.brands %}
+                </tbody>
+                <tbody class="wk-brand-group">
+                <tr class="wk-brand-head">
+                    <th scope="rowgroup" class="wk-brand-th" colspan="{{ t.days|length|add:2 }}"><span class="wk-brand-chip wk-brand-{{ b.brand }}" title="{{ b.label }}">{{ b.brand|upper }}</span> <span class="wk-brand-name">{{ b.label }}</span>
+                        <span class="wk-env-sum">장애 <strong class="is-fail">{{ b.totals.failure }}</strong> · Skip <strong>{{ b.totals.skip }}</strong>{% if b.queue_pending %} · 판정 대기 {{ b.queue_pending }}{% endif %}{% if b.legacy %} · <span class="wk-legacy" title="판정 큐 컷오프 이전 발생분 — 대시보드·판정 큐에는 올라오지 않습니다">미판정(컷오프 이전) {{ b.legacy }}</span>{% endif %}</span></th>
+                </tr>
+                {% include "dashboard/_weekly_rows.html" with t=b indent=True %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+

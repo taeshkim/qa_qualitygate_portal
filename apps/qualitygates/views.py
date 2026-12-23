@@ -10,6 +10,7 @@ from django.db import transaction
 from django.db.models import Max
 from django.http import JsonResponse
 from django.shortcuts import render, get_object_or_404, redirect
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -773,6 +774,62 @@ def gate_run(request, pk):
     return redirect("qualitygates:run_detail", pk=run.pk)
 
 
+def _qg_failed_steps(run, test_runs):
+    """Run 상세 «실패 요약» 대상 단계 — 단계 카드의 ``qg-step-fail`` 판정과 **같은 기준**.
+
+    templates/qualitygates/_run_status.html 의 카드 클래스 분기와 1:1:
+      - Image Build : status == image_build_failed (단계가 있는 Run 만)
+      - 검수대상 배포: status == deploy_failed 이고 deploy_completed_at 없음 (있으면 done 으로 그려짐)
+      - 테스트(각 Suite): tr.status == failed
+      - 검수통과 배포: 게이트에 prod 단계가 있고 status == prod_deploy_failed
+    버튼 URL 은 카드의 Console/Error Log 버튼 조건(콘솔 출력 존재)을 그대로 따른다.
+    실패 원인 요약 필드는 모델에 없으므로 만들지 않는다(Error Log 화면이 추출 담당).
+    """
+    S = QualityGateRun.Status
+    steps = []
+
+    def add(anchor, label, console=None, error=None):
+        steps.append({"anchor": anchor, "label": label, "console_url": console, "error_url": error})
+
+    if run.image_stage_present and run.status == S.IMAGE_BUILD_FAILED:
+        has_log = bool(run.image_console_output)
+        add("step-image", "Image Build",
+            reverse("qualitygates:image_console", args=[run.pk]) if has_log else None,
+            reverse("qualitygates:image_error_log", args=[run.pk]) if has_log else None)
+    if run.status == S.DEPLOY_FAILED and not run.deploy_completed_at:
+        has_log = bool(run.deploy_console_output)
+        add("step-deploy", "검수대상 환경 배포",
+            reverse("qualitygates:deploy_console", args=[run.pk]) if has_log else None,
+            reverse("qualitygates:deploy_error_log", args=[run.pk]) if has_log else None)
+    for tr in test_runs:
+        if tr.status == QualityGateRunTest.Status.FAILED:
+            jr = tr.job_run
+            has_log = bool(jr and jr.console_output)
+            add(f"step-test-{tr.pk}", f"QG-{tr.gate_suite.test_suite.name}",
+                reverse("suites:job_run_console", args=[jr.pk]) if has_log else None,
+                reverse("suites:job_run_error_log", args=[jr.pk]) if has_log else None)
+    if run.gate.has_prod_deploy and run.status == S.PROD_DEPLOY_FAILED:
+        has_log = bool(run.prod_console_output)
+        add("step-prod", "검수통과 환경 배포",
+            reverse("qualitygates:prod_console", args=[run.pk]) if has_log else None,
+            reverse("qualitygates:prod_error_log", args=[run.pk]) if has_log else None)
+    return steps
+
+
+def _run_status_context(run):
+    """run_detail / run_status_fragment 공용 컨텍스트."""
+    test_runs = run.test_runs.select_related("gate_suite__test_suite", "job_run__job").order_by("order")
+    step_offset = 1 if run.image_stage_present else 0
+    section_counts = _compute_section_counts(run, test_runs)
+    return {
+        "run": run, "test_runs": test_runs, "step_offset": step_offset,
+        **section_counts,
+        "failed_steps": _qg_failed_steps(run, test_runs),
+        # 폴링 상태줄(«마지막 갱신») 시각 마커 — 프래그먼트 #run-meta[data-fetched-at] 로 내려간다.
+        "fetched_at": timezone.now(),
+    }
+
+
 @login_required
 def run_detail(request, pk):
     run = get_object_or_404(
@@ -783,13 +840,7 @@ def run_detail(request, pk):
     if run.is_running:
         _poll_gate_run(run)
 
-    test_runs = run.test_runs.select_related("gate_suite__test_suite", "job_run__job").order_by("order")
-    step_offset = 1 if run.image_stage_present else 0
-    section_counts = _compute_section_counts(run, test_runs)
-    return render(request, "qualitygates/run_detail.html", {
-        "run": run, "test_runs": test_runs, "step_offset": step_offset,
-        **section_counts,
-    })
+    return render(request, "qualitygates/run_detail.html", _run_status_context(run))
 
 
 @login_required
@@ -802,13 +853,7 @@ def run_status_fragment(request, pk):
     if run.is_running:
         _poll_gate_run(run)
 
-    test_runs = run.test_runs.select_related("gate_suite__test_suite", "job_run__job").order_by("order")
-    step_offset = 1 if run.image_stage_present else 0
-    section_counts = _compute_section_counts(run, test_runs)
-    return render(request, "qualitygates/_run_status.html", {
-        "run": run, "test_runs": test_runs, "step_offset": step_offset,
-        **section_counts,
-    })
+    return render(request, "qualitygates/_run_status.html", _run_status_context(run))
 
 
 @login_required
@@ -1955,6 +2000,10 @@ def _poll_one_test_build(test_run):
         else TestSuiteJobRun.Status.FAILURE
     )
     job_run.save()
+
+    # 스텝(케이스) 단위 판정용 요약 파싱 (실패해도 흐름 유지)
+    from apps.suites.step_parser import record_job_steps_safe
+    record_job_steps_safe(job_run, job_run.console_output or "")
 
     suite_run = job_run.suite_run
     suite_run.passed_jobs = 1 if result == "SUCCESS" else 0

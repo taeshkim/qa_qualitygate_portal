@@ -32,6 +32,8 @@ ci_api_patterns = [
     path("", include("apps.api_v2.urls_suites")),
     # 담당자 관리 (owners:manage + admin 소유 키)
     path("", include("apps.api_v2.urls_owners")),
+    # AI Connect (MCP) (설치 스크립트/서버 스크립트/단계 보고) — 문서(schema)에는 노출하지 않음
+    path("", include("apps.api_v2.urls_mcp")),
 ]
 
 

@@ -1,6 +1,8 @@
 <span id="run-meta"
       data-run-status="{{ suite_run.status }}"
       data-run-name="{{ suite_run.suite.name }}"
+      data-fetched-at="{{ fetched_at|date:'H:i:s' }}"
+      data-polling="{% if suite_run.status != 'completed' %}1{% else %}0{% endif %}"
       hidden></span>
 
 <!-- Summary Cards -->
@@ -15,7 +17,9 @@
                 <span class="text-danger">FAIL</span>
                 {% endif %}
             {% elif suite_run.status == "running" %}
-                <span class="text-warning">Running...</span>
+                <span class="text-warning">실행 중...</span>
+            {% elif suite_run.status == "pending" %}
+                대기
             {% else %}
                 {{ suite_run.status }}
             {% endif %}
@@ -31,16 +35,16 @@
         <div class="metric-value {% if suite_run.pass_rate == 100 %}text-success{% elif suite_run.pass_rate >= 50 %}text-warning{% else %}text-danger{% endif %}">
             {{ suite_run.pass_rate }}%
         </div>
-        <div class="metric-sub">{{ suite_run.passed_jobs }} passed / {{ suite_run.failed_jobs }} failed</div>
+        <div class="metric-sub">통과 {{ suite_run.passed_jobs }} / 실패 {{ suite_run.failed_jobs }}</div>
     </div>
     <div class="metric-card">
         <div class="metric-label">Started</div>
         <div class="metric-value" style="font-size:1rem">{{ suite_run.started_at|date:"H:i:s" }}</div>
         <div class="metric-sub">
             {% if suite_run.completed_at %}
-            Completed {{ suite_run.completed_at|date:"H:i:s" }}
+            완료 {{ suite_run.completed_at|date:"H:i:s" }}
             {% else %}
-            In progress...
+            진행 중...
             {% endif %}
         </div>
     </div>
@@ -51,18 +55,55 @@
     <div style="background:var(--gray-200);border-radius:8px;height:24px;overflow:hidden;display:flex">
         {% if suite_run.passed_jobs > 0 %}
         <div style="background:var(--success);width:{{ suite_run.passed_percent }}%;height:100%;min-width:2px"
-             title="{{ suite_run.passed_jobs }} passed"></div>
+             title="통과 {{ suite_run.passed_jobs }}"></div>
         {% endif %}
         {% if suite_run.failed_jobs > 0 %}
         <div style="background:var(--danger);width:{{ suite_run.failed_percent }}%;height:100%;min-width:2px"
-             title="{{ suite_run.failed_jobs }} failed"></div>
+             title="실패 {{ suite_run.failed_jobs }}"></div>
         {% endif %}
     </div>
 </div>
 
+<!-- 실패 요약 (실패 Job 이 있을 때만) — 분류 기준은 views._run_status_context (annotate_triage/triage_result 와 동일) -->
+{% if bad_job_runs %}
+<div class="card fail-summary{% if fail_job_count == 0 %} fail-summary-soft{% endif %}" id="fail-summary" role="region" aria-label="실패 요약">
+    <h2 class="card-title" style="margin-bottom:0">
+        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+        {% if fail_job_count > 0 %}<span class="text-danger">실패 Job {{ fail_job_count }}개</span>{% else %}실패 Job 0개{% endif %}
+        {% if skip_job_count or aborted_job_count %}
+        <span class="text-muted" style="font-size:.85rem;font-weight:400"> · Skip {{ skip_job_count }} · 중단 {{ aborted_job_count }}</span>
+        {% endif %}
+    </h2>
+    <ul>
+        {% for jr in bad_job_runs %}
+        <li>
+            <a href="#jr-{{ jr.pk }}"><strong>{{ jr.job.job_name }}</strong></a>
+            {% if jr.fail_kind == "fail" %}<span class="status-badge status-fail">FAIL</span>
+            {% elif jr.fail_kind == "skip" %}<span class="status-badge status-na">SKIP</span>
+            {% else %}<span class="status-badge status-na">중단</span>{% endif %}
+            {% if jr.failed_stage_names %}
+            <span class="fs-stage text-muted">실패 단계: {{ jr.failed_stage_names|join:", " }}</span>
+            {% endif %}
+            <span class="fs-actions">
+                {% if jr.console_output %}
+                <a href="{% url 'suites:job_run_error_log' jr.pk %}" class="btn btn-sm btn-danger"><i class="fas fa-bug" aria-hidden="true"></i> 실패 원인 보기</a>
+                <a href="{% url 'suites:job_run_console' jr.pk %}" class="btn btn-sm btn-secondary"><i class="fas fa-terminal" aria-hidden="true"></i> 콘솔</a>
+                {% endif %}
+            </span>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
+
 <!-- Job Results Table -->
 <div class="card">
-    <h2 class="card-title">Job Results</h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <h2 class="card-title" style="margin:0">Job Results</h2>
+        <button type="button" class="btn btn-sm btn-secondary" data-fail-toggle aria-pressed="false"{% if not job_runs %} disabled{% endif %}>
+            <i class="fas fa-filter" aria-hidden="true"></i> 실패만 보기
+        </button>
+    </div>
     <div class="table-wrapper">
         <table class="table">
             <thead>
@@ -78,7 +119,7 @@
             </thead>
             <tbody>
                 {% for jr in job_runs %}
-                <tr>
+                <tr id="jr-{{ jr.pk }}" class="jr-row{% if jr.fail_kind %} jr-bad jr-kind-{{ jr.fail_kind }}{% endif %}">
                     <td>{{ forloop.counter }}</td>
                     <td>
                         <strong>{{ jr.job.job_name }}</strong>
@@ -91,22 +132,22 @@
                         <span class="status-badge status-pass">SUCCESS</span>
                         {% elif jr.status == "failure" or jr.status == "aborted" %}
                             {% if jr.verdict == "skip" %}
-                            <span class="status-badge status-na" title="Slack Triage — 자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip 분류{% if jr.triaged_by %} · {{ jr.triaged_by }}{% endif %}">⏭️ SKIP</span>
+                            <span class="status-badge no-icon status-na" title="Slack Triage — 자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip 분류{% if jr.triaged_by %} · {{ jr.triaged_by }}{% endif %}">⏭️ SKIP</span>
                             {% elif jr.verdict == "failure" %}
-                            <span class="status-badge status-fail" title="Slack Triage — 실제 장애로 분류{% if jr.triaged_by %} · {{ jr.triaged_by }}{% endif %}">🔴 FAILURE</span>
+                            <span class="status-badge no-icon status-fail" title="Slack Triage — 실제 장애로 분류{% if jr.triaged_by %} · {{ jr.triaged_by }}{% endif %}">🔴 FAILURE</span>
                             {% elif jr.status == "aborted" %}
-                            <span class="status-badge status-na">Aborted</span>
+                            <span class="status-badge status-na">중단</span>
                             {% else %}
                             <span class="status-badge status-fail" title="미분류 — Slack Failure/Skip 버튼으로 분류 대기">FAIL</span>
                             {% endif %}
                         {% elif jr.status == "running" %}
-                        <span class="status-badge status-running">Running</span>
+                        <span class="status-badge status-running">실행 중</span>
                         {% elif jr.status == "queued" %}
-                        <span class="status-badge status-running">Queued</span>
+                        <span class="status-badge status-queued" title="Jenkins 큐에서 실행 슬롯을 기다리는 중">큐 대기</span>
                         {% elif jr.status == "waiting" %}
                         <span class="status-badge status-na" title="실행 지연 대기 — 직전 잡 트리거 후 설정된 지연시간이 지나면 자동 실행">지연 대기</span>
                         {% else %}
-                        <span class="status-badge status-na">Waiting</span>
+                        <span class="status-badge status-pending" title="아직 트리거되지 않음 — 앞선 Job 이 끝나거나 슬롯이 나면 실행">대기</span>
                         {% endif %}
                     </td>
                     <td>
@@ -114,9 +155,7 @@
                         <div class="stage-pipeline">
                             {# dot 은 카운트(stages_total)와 동일하게 display_stages_json 순회 — NOT_EXECUTED(when{} skip) 제외해 동그라미 갯수 = X/Y 의 Y 와 일치. QG 화면과 동일 패턴. #}
                             {% for stage in jr.display_stages_json %}
-                            <span class="stage-dot stage-{{ stage.status|lower }}"
-                                  title="{{ forloop.counter }}. {{ stage.name }} ({{ stage.status }}){% if stage.duration_ms %} - {{ stage.duration_ms|floatformat:0 }}ms{% endif %}">
-                            </span>
+                            {% include "_stage_dot.html" with stage=stage n=forloop.counter %}
                             {% endfor %}
                         </div>
                         <div class="stage-current">
@@ -130,7 +169,7 @@
                             {% endif %}
                         </div>
                         {% elif jr.status == "queued" %}
-                        <span class="text-muted">Waiting...</span>
+                        <span class="text-muted">큐 대기 중...</span>
                         {% elif jr.status == "waiting" %}
                         <span class="text-muted">지연 대기...</span>
                         {% elif jr.status == "pending" %}
@@ -144,17 +183,17 @@
                     <td>
                         <div style="display:inline-flex;gap:4px;align-items:center">
                             {% if jr.jenkins_build_url %}
-                            <a href="{{ jr.jenkins_build_url }}" target="_blank" class="btn btn-sm btn-secondary" title="Jenkins">
-                                <i class="fas fa-external-link-alt"></i>
+                            <a href="{{ jr.jenkins_build_url }}" target="_blank" class="btn btn-sm btn-secondary" title="Jenkins" aria-label="Jenkins 빌드 열기">
+                                <i class="fas fa-external-link-alt" aria-hidden="true"></i>
                             </a>
                             {% endif %}
                             {% if jr.console_output %}
-                            <a href="{% url 'suites:job_run_console' jr.pk %}" class="btn btn-sm btn-secondary" title="콘솔 로그 보기">
-                                <i class="fas fa-terminal"></i>
+                            <a href="{% url 'suites:job_run_console' jr.pk %}" class="btn btn-sm btn-secondary" title="콘솔 로그 보기" aria-label="콘솔 로그 보기">
+                                <i class="fas fa-terminal" aria-hidden="true"></i>
                             </a>
-                            {% if jr.status == "failure" %}
-                            <a href="{% url 'suites:job_run_error_log' jr.pk %}" class="btn btn-sm btn-danger" title="콘솔에서 실패 원인만 추출">
-                                <i class="fas fa-bug"></i>
+                            {% if jr.fail_kind %}{# 행 배지(failure/aborted) 판정과 정합 — 이전엔 failure 만 #}
+                            <a href="{% url 'suites:job_run_error_log' jr.pk %}" class="btn btn-sm btn-danger" title="콘솔에서 실패 원인만 추출" aria-label="실패 원인 보기">
+                                <i class="fas fa-bug" aria-hidden="true"></i>
                             </a>
                             {% endif %}
                             {% endif %}
@@ -162,7 +201,24 @@
                         </div>
                     </td>
                 </tr>
+                {% empty %}
+                <tr class="jr-empty"><td colspan="7">
+                    <div class="empty-state">
+                        <i class="fas fa-inbox empty-state-icon" aria-hidden="true"></i>
+                        <p class="empty-state-title">Job 이 없습니다.</p>
+                        <p class="empty-state-hint">이 Suite Run 에 포함된 Job 이 없습니다 — Suite 에 Job 이 등록돼 있는지 확인하세요.</p>
+                    </div>
+                </td></tr>
                 {% endfor %}
+                {% if job_runs and not bad_job_runs %}
+                <tr class="jr-nofail-row"><td colspan="7">
+                    <div class="empty-state">
+                        <i class="fas fa-circle-check empty-state-icon" aria-hidden="true"></i>
+                        <p class="empty-state-title">실패한 Job 이 없습니다.</p>
+                        <p class="empty-state-hint">«실패만 보기» 를 끄면 전체 Job 을 볼 수 있습니다.</p>
+                    </div>
+                </td></tr>
+                {% endif %}
             </tbody>
         </table>
     </div>

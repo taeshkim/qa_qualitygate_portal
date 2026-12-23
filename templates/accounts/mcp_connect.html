@@ -1,0 +1,423 @@
+{% extends "base.html" %}
+
+{% block title %}AI Connect (MCP) - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}
+<style>
+    .mcp-switch { position: relative; display: inline-block; width: 52px; height: 28px; flex: 0 0 auto; }
+    .mcp-switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .mcp-switch .slider { position: absolute; inset: 0; cursor: pointer; background: var(--gray-400); border-radius: 28px; transition: background .2s; }
+    .mcp-switch .slider::before { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+    .mcp-switch input:checked + .slider { background: var(--success); }
+    .mcp-switch input:checked + .slider::before { transform: translateX(24px); }
+    .mcp-switch input:focus-visible + .slider { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .mcp-lead { color: var(--text-muted); font-size: 0.9rem; line-height: 1.6; margin: 0; }
+    .mcp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .mcp-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 0.8rem; }
+    .mcp-os-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+    .mcp-os-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 14px; cursor: pointer; color: var(--text-muted); font-size: 0.88rem; font-weight: 600; margin-bottom: -1px; }
+    .mcp-os-tab:hover { color: var(--text); }
+    .mcp-os-tab.active { color: var(--primary-text); border-bottom-color: var(--primary); }
+    .mcp-cmd-box { display: flex; gap: 8px; align-items: flex-start; }
+    .mcp-cmd-box pre { flex: 1; min-width: 0; margin: 0; background: var(--gray-900); color: #e5e7eb; padding: 12px 14px; border-radius: 6px; overflow-x: auto; font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap; word-break: break-all; user-select: all; }
+    .mcp-list { margin: 8px 0 0; padding-left: 20px; color: var(--text-muted); font-size: 0.85rem; line-height: 1.7; }
+    .mcp-steps { list-style: none; margin: 0; padding: 0; }
+    .mcp-step { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .mcp-step:last-child { border-bottom: none; }
+    .mcp-step-mark { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 0.8rem; border: 2px solid var(--border-strong); color: var(--text-muted); background: var(--surface); }
+    .mcp-step.done .mcp-step-mark { background: var(--success); border-color: var(--success); color: #fff; }
+    .mcp-step-body { flex: 1; min-width: 0; }
+    .mcp-step-title { font-weight: 600; font-size: 0.92rem; }
+    .mcp-step-sub { color: var(--text-muted); font-size: 0.8rem; margin-top: 2px; }
+    .mcp-step-at { flex: 0 0 auto; color: var(--text-muted); font-size: 0.8rem; font-family: ui-monospace, monospace; padding-top: 3px; }
+    .mcp-scope-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 0.86rem; border-bottom: 1px dashed var(--border); }
+    .mcp-scope-row:last-child { border-bottom: none; }
+    .mcp-scope-row.locked { opacity: .5; }
+    .mcp-scope-row code { font-size: 0.78rem; }
+    .mcp-details { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 8px; background: var(--surface); }
+    .mcp-details > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 0.88rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mcp-details.unavailable > summary { opacity: .6; }
+    .mcp-details .mcp-body { padding: 4px 14px 12px; color: var(--text-muted); font-size: 0.85rem; line-height: 1.7; }
+    .mcp-tool { display: inline-block; margin: 2px 4px 2px 0; padding: 1px 8px; border-radius: 4px; background: var(--surface-2); color: var(--text); font-family: ui-monospace, monospace; font-size: 0.78rem; border: 1px solid var(--border); }
+    .mcp-say { list-style: none; margin: 0; padding: 0; }
+    .mcp-say li { padding: 8px 12px; margin-bottom: 6px; background: var(--surface-2); border-left: 3px solid var(--primary); border-radius: 4px; font-size: 0.88rem; }
+    .mcp-say li .text-muted { font-size: 0.78rem; margin-left: 6px; }
+    .mcp-disabled-area { opacity: .55; pointer-events: none; }
+    .mcp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1><i class="fas fa-plug"></i> AI Connect (MCP)</h1>
+</div>
+
+{# ───────── 소개 + 켜짐/꺼짐 ───────── #}
+<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap">
+        <div style="flex:1;min-width:260px">
+            <h2 class="card-title" style="margin-bottom:6px"><i class="fas fa-plug"></i> 자연어로 QG 쓰기</h2>
+            <p class="mcp-lead">
+                Claude · Cursor · Codex 같은 AI 도구에 QG 포털을 연결하면, 화면을 열지 않고도
+                <b>말로</b> 최근 Run 조회·실패 원인 확인·실행 요청을 할 수 있습니다.
+                이 기능은 <span class="status-badge" style="background:var(--gray-200);color:var(--text)">QPE Admin</span> 전용이며,
+                조회 · 실행 · 제어 · 담당자 관리 권한이 모두 부여됩니다.
+            </p>
+            <div class="mcp-chips">
+                <span class="mcp-chip"><i class="fas fa-robot"></i> Claude Code</span>
+                <span class="mcp-chip"><i class="fas fa-desktop"></i> Claude Desktop</span>
+                <span class="mcp-chip"><i class="fas fa-mouse-pointer"></i> Cursor</span>
+                <span class="mcp-chip"><i class="fas fa-terminal"></i> Codex</span>
+            </div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:12px">
+            <span id="mcp-state-label" style="font-weight:600;font-size:0.9rem;color:{% if enabled %}var(--success){% else %}var(--text-muted){% endif %}">
+                {% if enabled %}켜짐{% else %}꺼짐{% endif %}
+            </span>
+            <form id="mcp-toggle-form" method="post" action="{% url 'accounts:mcp_toggle' %}" style="margin:0">
+                {% csrf_token %}
+                <input type="hidden" name="enabled" id="mcp-enabled-input" value="{% if enabled %}1{% else %}0{% endif %}">
+                <label class="mcp-switch" title="MCP 연결 켜기/끄기">
+                    <input type="checkbox" id="mcp-toggle" {% if enabled %}checked{% endif %} aria-label="MCP 연결 켜기/끄기">
+                    <span class="slider"></span>
+                </label>
+                <noscript><button type="submit" class="btn btn-sm btn-secondary" style="margin-left:8px">적용</button></noscript>
+            </form>
+        </div>
+    </div>
+
+    {% if not enabled %}
+    <div class="alert alert-info" style="margin:16px 0 0">
+        <i class="fas fa-info-circle"></i>
+        현재 꺼져 있습니다. [켜기] 를 누르면 내 계정 전용 MCP 키가 발급되고 설치 명령을 만들 수 있습니다.
+        <form method="post" action="{% url 'accounts:mcp_toggle' %}" style="display:inline-block;margin-left:10px">
+            {% csrf_token %}
+            <input type="hidden" name="enabled" value="1">
+            <button type="submit" class="btn btn-sm btn-primary"><i class="fas fa-power-off"></i> 켜기</button>
+        </form>
+    </div>
+    {% endif %}
+
+    {% if enabled and key_state == "revoked" or enabled and key_state == "expired" %}
+    <div class="alert alert-error" id="mcp-key-dead-banner" style="margin:16px 0 0">
+        <i class="fas fa-exclamation-circle"></i>
+        MCP 키가 {% if key_state == "revoked" %}회수{% else %}만료{% endif %}되어 MCP 가 동작하지 않습니다.
+        아래 <b>'설치 명령 다시 만들기'</b>로 재설치하세요.
+    </div>
+    {% elif enabled and scope_drift %}
+    <div class="alert alert-warning" id="mcp-scope-drift-banner" style="margin:16px 0 0">
+        <i class="fas fa-exclamation-triangle"></i>
+        계정 롤이 바뀌어 권한이 달라졌습니다. 재설치하면 새 권한이 적용됩니다.
+    </div>
+    {% endif %}
+
+    {% if enabled and key %}
+    <div class="table-wrapper" style="margin-top:16px">
+        <table class="table" style="width:auto;min-width:480px;max-width:100%">
+            <tr><th style="width:140px">키 이름</th><td><strong>{{ key.name }}</strong></td></tr>
+            <tr><th>앞부분(Prefix)</th><td><code>qgp_{{ key.key_prefix }}_…</code></td></tr>
+            <tr><th>상태</th><td>{% if key_state == "active" %}<span style="color:var(--success)">사용 가능</span>{% elif key_state == "revoked" %}<span style="color:var(--danger, #dc2626)">회수됨</span>{% elif key_state == "expired" %}<span style="color:var(--danger, #dc2626)">만료됨</span>{% endif %}</td></tr>
+            <tr><th>발급</th><td>{{ key.created_at|date:"Y-m-d H:i" }}</td></tr>
+            <tr><th>마지막 사용</th><td id="mcp-last-used">{% if key.last_used_at %}{{ key.last_used_at|date:"Y-m-d H:i:s" }}{% else %}<span class="text-muted">아직 사용 안 됨</span>{% endif %}</td></tr>
+            {% if key.expires_at %}<tr><th>만료</th><td>{{ key.expires_at|date:"Y-m-d H:i" }}</td></tr>{% endif %}
+        </table>
+    </div>
+    {% endif %}
+</div>
+
+{# ───────── 1) 내 PC 에 설치 ───────── #}
+<div class="card {% if not enabled %}mcp-disabled-area{% endif %}">
+    <h2 class="card-title"><i class="fas fa-download"></i> 1) 내 PC 에 설치</h2>
+
+    {% if not enabled %}
+    <p class="text-muted" style="margin:0;font-size:0.88rem">MCP 연결을 켜면 설치 명령을 만들 수 있습니다.</p>
+
+    {% elif setup_commands %}
+    <p class="mcp-lead" style="margin-bottom:12px">
+        아래 한 줄을 <b>내 PC 의 터미널</b>에 붙여넣고 실행하세요.
+        <span style="color:var(--warning)"><i class="fas fa-exclamation-triangle"></i>
+        이 명령은 한 번만 쓸 수 있고 {{ token_ttl_minutes }}분 뒤 만료됩니다.</span>
+    </p>
+
+    <div class="mcp-os-tabs" role="tablist">
+        <button type="button" class="mcp-os-tab" role="tab" data-os="unix"><i class="fab fa-apple"></i> macOS · Linux</button>
+        <button type="button" class="mcp-os-tab" role="tab" data-os="windows"><i class="fab fa-windows"></i> Windows (PowerShell)</button>
+    </div>
+
+    <div class="mcp-os-panel" data-os="unix">
+        <div class="mcp-cmd-box">
+            <pre id="mcp-cmd-unix"><code>{{ setup_commands.unix }}</code></pre>
+            <button type="button" class="btn btn-sm btn-primary mcp-copy" data-copy-target="mcp-cmd-unix"><i class="fas fa-copy"></i> 복사</button>
+        </div>
+    </div>
+    <div class="mcp-os-panel" data-os="windows" style="display:none">
+        <div class="mcp-cmd-box">
+            <pre id="mcp-cmd-windows"><code>{{ setup_commands.windows }}</code></pre>
+            <button type="button" class="btn btn-sm btn-primary mcp-copy" data-copy-target="mcp-cmd-windows"><i class="fas fa-copy"></i> 복사</button>
+        </div>
+    </div>
+
+    <h3 style="font-size:0.9rem;margin:16px 0 0">이 명령이 하는 일</h3>
+    <ul class="mcp-list">
+        <li>필요하면 <code>uv</code>(파이썬 실행 도구)를 설치하고, QG MCP 서버를 내 PC 에 내려받습니다.</li>
+        <li>내 계정 전용 MCP 키를 한 번만 받아 PC 의 설정 파일에 저장합니다. (화면·로그에는 남지 않음)</li>
+        <li>Claude Code · Claude Desktop · Cursor · Codex 설정에 QG 서버를 자동 등록합니다.</li>
+    </ul>
+
+    {% else %}
+    {% for s in steps %}{% if s.key == "fetched" and s.done %}
+    <div class="alert alert-info" style="margin-bottom:12px">
+        <i class="fas fa-info-circle"></i> 이 명령은 사용됐습니다. 새로 설치하면 이전에 설치한 PC 의 연결은 끊어집니다
+        (키는 사용자당 1개입니다). 명령을 실행하기 전까지는 기존 키가 계속 유효합니다.
+    </div>
+    {% endif %}{% endfor %}
+    <p class="mcp-lead" style="margin-bottom:12px">
+        버튼을 누르면 한 줄짜리 설치 명령이 만들어집니다. 명령은 한 번만 쓸 수 있고 {{ token_ttl_minutes }}분 뒤 만료됩니다.
+        새 명령을 <b>실행</b>하면 이전에 설치한 PC 의 연결은 끊어지고(키는 사용자당 1개), 실행하기 전까지는 기존 키가 계속 유효합니다.
+    </p>
+    <form method="post" action="{% url 'accounts:mcp_setup_create' %}" style="margin:0">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary">
+            <i class="fas fa-terminal"></i>
+            {% for s in steps %}{% if s.key == "fetched" %}{% if s.done %}설치 명령 다시 만들기{% else %}설치 명령 만들기{% endif %}{% endif %}{% empty %}설치 명령 만들기{% endfor %}
+        </button>
+    </form>
+    {% endif %}
+
+    {% if enabled and setup_commands %}
+    <form method="post" action="{% url 'accounts:mcp_setup_create' %}" style="margin:16px 0 0"
+          onsubmit="return confirm('새 명령을 만들면 지금 보이는 명령은 더 이상 쓸 수 없습니다. 계속할까요?');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-secondary"><i class="fas fa-sync-alt"></i> 설치 명령 다시 만들기</button>
+    </form>
+    {% endif %}
+</div>
+
+{# ───────── 2) 연결 확인 ───────── #}
+<div class="card {% if not enabled %}mcp-disabled-area{% endif %}">
+    <h2 class="card-title"><i class="fas fa-check-double"></i> 2) 연결 확인</h2>
+
+    {% if not enabled %}
+    <p class="text-muted" style="margin:0;font-size:0.88rem">MCP 연결을 켜면 설치 진행 상황이 여기에 표시됩니다.</p>
+    {% else %}
+    <div id="mcp-done-banner" class="alert alert-success" style="display:none;margin-bottom:12px">
+        <i class="fas fa-check-circle"></i> <b>연결 완료</b> — AI 도구를 재시작하세요.
+    </div>
+
+    <ol class="mcp-steps" id="mcp-steps" data-has-command="{% if setup_commands %}1{% else %}0{% endif %}">
+        {% for s in steps %}
+        <li class="mcp-step {% if s.done %}done{% endif %}" data-key="{{ s.key }}" data-done="{% if s.done %}1{% else %}0{% endif %}">
+            <span class="mcp-step-mark"><i class="fas {% if s.done %}fa-check{% else %}fa-circle{% endif %}" style="{% if not s.done %}font-size:0.45rem{% endif %}"></i></span>
+            <div class="mcp-step-body">
+                <div class="mcp-step-title">
+                    {% if s.key == "created" %}설치 명령 만들기
+                    {% elif s.key == "fetched" %}PC 에서 명령 실행
+                    {% elif s.key == "registered" %}AI 도구에 등록
+                    {% elif s.key == "verified" %}QG 연결 확인
+                    {% else %}{{ s.label }}{% endif %}
+                </div>
+                <div class="mcp-step-sub">
+                    {% if s.key == "registered" %}Claude Code · Claude Desktop · Cursor · Codex{% endif %}
+                    <span class="mcp-step-detail">{{ s.detail }}</span>
+                </div>
+            </div>
+            <span class="mcp-step-at">{% if s.at %}{{ s.at|date:"m-d H:i:s" }}{% else %}-{% endif %}</span>
+        </li>
+        {% empty %}
+        <li class="mcp-step text-muted">진행 상황이 아직 없습니다.</li>
+        {% endfor %}
+    </ol>
+    <p class="text-muted" style="margin:12px 0 0;font-size:0.8rem">
+        이 영역은 3초마다 자동 갱신됩니다. 연결이 끝나면 AI 도구를 한 번 재시작해야 QG 서버가 보입니다.
+    </p>
+    {% endif %}
+</div>
+
+{# ───────── 내 권한 / 사용 가능 툴 ───────── #}
+{% if enabled %}
+<div class="mcp-grid">
+    <div class="card">
+        <h2 class="card-title"><i class="fas fa-user-shield"></i> 이 계정이 받는 권한</h2>
+        <p class="text-muted" style="margin:-4px 0 10px;font-size:0.82rem">
+            QPE Admin 전용 기능이라 아래 권한이 모두 부여됩니다.
+        </p>
+        {% for r in scope_rows %}
+        <div class="mcp-scope-row">
+            <i class="fas fa-check-circle" style="color:var(--success)"></i>
+            <span>{{ r.label }}</span>
+            <code style="margin-left:auto">{{ r.value }}</code>
+        </div>
+        {% empty %}
+        <p class="text-muted" style="font-size:0.85rem;margin:0">표시할 권한 정보가 없습니다.</p>
+        {% endfor %}
+    </div>
+
+    <div class="card">
+        <h2 class="card-title"><i class="fas fa-toolbox"></i> 사용 가능한 툴</h2>
+        {% for g in tool_groups %}
+        <details class="mcp-details">
+            <summary>
+                {{ g.label }}
+                <code style="font-size:0.74rem;font-weight:400">{{ g.scope }}</code>
+            </summary>
+            <div class="mcp-body">
+                {% for t in g.tools %}<span class="mcp-tool">{{ t }}</span>{% empty %}<span class="text-muted">등록된 툴 없음</span>{% endfor %}
+            </div>
+        </details>
+        {% empty %}
+        <p class="text-muted" style="font-size:0.85rem;margin:0">표시할 툴 정보가 없습니다.</p>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{# ───────── 말 예시 / 문제 해결 ───────── #}
+<div class="mcp-grid">
+    <div class="card">
+        <h2 class="card-title"><i class="fas fa-comment-dots"></i> 이 화면에서 쓸 수 있는 말 예시</h2>
+        <ul class="mcp-say">
+            <li>“QG 에서 최근 실패한 Run 알려줘”</li>
+            <li>“Run 123 콘솔 로그 마지막 100줄 보여줘”</li>
+            <li>“오늘 Suite Run 통과율 요약해줘”</li>
+            <li>“&lt;게이트 이름&gt; 실행해줘”</li>
+            <li>“진행 중인 Run 취소해줘”</li>
+            <li>“API 엔드포인트 담당자 목록 보여줘”</li>
+        </ul>
+    </div>
+
+    <div class="card">
+        <h2 class="card-title"><i class="fas fa-life-ring"></i> 문제 해결</h2>
+        <details class="mcp-details">
+            <summary>uv 설치가 실패해요</summary>
+            <div class="mcp-body">사내 프록시/방화벽이 <code>astral.sh</code> 접근을 막는 경우입니다. IT 팀에 허용을 요청하거나, 이미 <code>uv</code> 가 있다면 PATH 에 잡혀 있는지 확인한 뒤 명령을 다시 실행하세요.</div>
+        </details>
+        <details class="mcp-details">
+            <summary>연결이 안 돼요 (방화벽 / 사내망)</summary>
+            <div class="mcp-body">QG 포털 주소(<code>{{ base_url }}</code>)에 내 PC 에서 접근할 수 있어야 합니다. 사내망 또는 VPN 에 연결됐는지 확인하세요.</div>
+        </details>
+        <details class="mcp-details">
+            <summary>설치했는데 AI 도구에 QG 가 안 보여요</summary>
+            <div class="mcp-body">Claude · Cursor · Codex 를 <b>완전히 종료한 뒤 다시 실행</b>해야 새 MCP 서버를 읽습니다.</div>
+        </details>
+        <details class="mcp-details">
+            <summary>키를 회수하고 싶어요</summary>
+            <div class="mcp-body">위의 스위치를 끄면 이 계정의 MCP 키가 회수되어, 이전에 설치한 모든 PC 의 연결이 끊어집니다. 개별 키는 <a href="{% url 'accounts:api_key_list' %}">API Keys</a> 화면에서도 확인·회수할 수 있습니다.</div>
+        </details>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    /* ── 켜짐/꺼짐 스위치 ── */
+    var toggle = document.getElementById('mcp-toggle');
+    var form = document.getElementById('mcp-toggle-form');
+    var input = document.getElementById('mcp-enabled-input');
+    if (toggle && form && input) {
+        toggle.addEventListener('change', function () {
+            if (!toggle.checked) {
+                if (!confirm('끄면 MCP 키가 회수되어 이전에 설치한 모든 PC 의 연결이 끊어집니다. 끄시겠습니까?')) {
+                    toggle.checked = true;
+                    return;
+                }
+            }
+            input.value = toggle.checked ? '1' : '0';
+            form.submit();
+        });
+    }
+
+    /* ── OS 탭 (기본: 접속 OS) ── */
+    var tabs = document.querySelectorAll('.mcp-os-tab');
+    var panels = document.querySelectorAll('.mcp-os-panel');
+    function showOs(os) {
+        tabs.forEach(function (t) { t.classList.toggle('active', t.getAttribute('data-os') === os); });
+        panels.forEach(function (p) { p.style.display = (p.getAttribute('data-os') === os) ? '' : 'none'; });
+    }
+    if (tabs.length) {
+        var plat = ((navigator.platform || '') + ' ' + (navigator.userAgent || '')).toLowerCase();
+        showOs(plat.indexOf('win') !== -1 && plat.indexOf('darwin') === -1 ? 'windows' : 'unix');
+        tabs.forEach(function (t) {
+            t.addEventListener('click', function () { showOs(t.getAttribute('data-os')); });
+        });
+    }
+
+    /* ── 복사 버튼 ── */
+    function selectText(el) {
+        var r = document.createRange();
+        r.selectNodeContents(el);
+        var s = window.getSelection();
+        s.removeAllRanges();
+        s.addRange(r);
+    }
+    function flash(btn) {
+        var orig = btn.innerHTML;
+        btn.innerHTML = '<i class="fas fa-check"></i> 복사됨';
+        setTimeout(function () { btn.innerHTML = orig; }, 1500);
+    }
+    document.querySelectorAll('.mcp-copy').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var el = document.getElementById(btn.getAttribute('data-copy-target'));
+            if (!el) return;
+            var text = el.textContent.trim();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(function () { flash(btn); }, function () { selectText(el); });
+            } else {
+                selectText(el);
+                try { if (document.execCommand('copy')) flash(btn); } catch (e) {}
+            }
+        });
+    });
+
+    /* ── 연결 확인 폴링 (3초) ── */
+    var list = document.getElementById('mcp-steps');
+    if (!list) return;
+    var banner = document.getElementById('mcp-done-banner');
+    var timer = null;
+
+    function stepEl(key) { return list.querySelector('.mcp-step[data-key="' + key + '"]'); }
+    function isDone(key) { var el = stepEl(key); return !!el && el.getAttribute('data-done') === '1'; }
+    function fmt(iso) {
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return '-';
+        function p(n) { return (n < 10 ? '0' : '') + n; }
+        return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+    function showDone() { if (banner) banner.style.display = ''; }
+    function apply(data) {
+        (data.steps || []).forEach(function (s) {
+            var el = stepEl(s.key);
+            if (!el) return;
+            el.classList.toggle('done', !!s.done);
+            el.setAttribute('data-done', s.done ? '1' : '0');
+            var mark = el.querySelector('.mcp-step-mark');
+            if (mark) mark.innerHTML = s.done ? '<i class="fas fa-check"></i>' : '<i class="fas fa-circle" style="font-size:0.45rem"></i>';
+            var at = el.querySelector('.mcp-step-at');
+            if (at) at.textContent = (s.done && s.at) ? fmt(s.at) : '-';
+            var det = el.querySelector('.mcp-step-detail');
+            if (det) det.textContent = s.detail || '';
+        });
+        var lu = document.getElementById('mcp-last-used');
+        if (lu && data.last_used_at) lu.textContent = fmt(data.last_used_at);
+        if (isDone('verified')) { showDone(); stop(); }
+    }
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    function tick() {
+        if (document.hidden) return;
+        fetch("{% url 'accounts:mcp_status' %}", { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (data) { if (data) apply(data); })
+            .catch(function () { /* 조용히 무시 */ });
+    }
+
+    if (isDone('verified')) { showDone(); return; }
+    var inProgress = list.getAttribute('data-has-command') === '1' ||
+        ['created', 'fetched', 'registered'].some(isDone);
+    if (inProgress) {
+        timer = setInterval(tick, 3000);
+        document.addEventListener('visibilitychange', function () { if (!document.hidden && timer) tick(); });
+    }
+})();
+</script>
+{% endblock %}

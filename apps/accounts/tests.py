@@ -287,3 +287,164 @@ class AdminUserCreateTests(TestCase):
         self.assertContains(resp, 'name="role"')
         self.assertContains(resp, "Viewer")
         self.assertContains(resp, "QPE Ops")
+
+
+class ViewerTapRunAccessTests(TestCase):
+    """Viewer GET prefix `/suites/tap-runs/` — 대시보드 UI 도넛 드릴다운·상세 열람만 허용, 변경은 차단."""
+
+    def setUp(self):
+        from apps.suites.models import TapRun, TapSuite
+        self.viewer = User.objects.create_user(
+            username="vtap", password="x", role="viewer", is_active=True)
+        self.ts = TapSuite.objects.create(tap_id=9901, name="ViewerTap", case_count=1)
+        self.run = TapRun.objects.create(
+            tap_suite=self.ts, session_id=990001, status=TapRun.Status.COMPLETED,
+            total_cases=2, passed=1, failed=1)
+        self.run.set_cases([
+            {"case_id": 1, "title": "ok", "status": "passed"},
+            {"case_id": 1001, "title": "bad", "status": "failed"},
+        ])
+        self.client.force_login(self.viewer)
+
+    def test_viewer_can_get_tap_run_list_and_detail(self):
+        self.assertEqual(self.client.get("/suites/tap-runs/").status_code, 200)
+        self.assertEqual(self.client.get(f"/suites/tap-runs/{self.run.pk}/").status_code, 200)
+
+    def test_viewer_still_blocked_from_tap_suite_pages(self):
+        """prefix 가 `/suites/tap-runs/` 로 한정 — `/suites/tap/` 등 다른 UI 화면은 계속 차단."""
+        resp = self.client.get("/suites/tap/table/")
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.headers.get("Location"), "/")
+
+    def test_viewer_post_case_triage_blocked_and_unchanged(self):
+        from apps.suites.models import TapCaseTriage
+        resp = self.client.post(f"/suites/tap-runs/{self.run.pk}/cases/1001/triage/",
+                                {"verdict": "failure"})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(TapCaseTriage.objects.count(), 0)
+
+    def test_viewer_post_bulk_triage_ui_blocked(self):
+        from apps.suites.models import TapCaseTriage
+        resp = self.client.post("/suites/runs/untriaged/ui/bulk-triage/",
+                                {"verdict": "failure", "case_keys": [f"{self.run.pk}:1001"]})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(TapCaseTriage.objects.count(), 0)
+
+
+class DashboardTabFieldTests(TestCase):
+    """User.dashboard_tab — 대시보드 API/UI 탭 마지막 선택 저장 필드."""
+
+    def test_field_definition(self):
+        f = User._meta.get_field("dashboard_tab")
+        self.assertEqual(f.max_length, 8)
+        self.assertEqual(f.default, "api")
+
+    def test_new_user_defaults_to_api(self):
+        u = User.objects.create_user(username="dt1", password="x", role="viewer")
+        u.refresh_from_db()
+        self.assertEqual(u.dashboard_tab, "api")
+
+    def test_value_persists(self):
+        u = User.objects.create_user(username="dt2", password="x", role="qpe_ops")
+        u.dashboard_tab = "ui"
+        u.save(update_fields=["dashboard_tab"])
+        self.assertEqual(User.objects.get(pk=u.pk).dashboard_tab, "ui")
+
+    def test_migration_0004_adds_field(self):
+        """accounts/0004_user_dashboard_tab 마이그레이션이 존재하고 모델과 일치(추가 makemigrations 불필요)."""
+        from django.core.management import call_command
+        from django.db.migrations.loader import MigrationLoader
+        loader = MigrationLoader(None, ignore_no_migrations=True)
+        self.assertIn(("accounts", "0004_user_dashboard_tab"), loader.disk_migrations)
+        mig = loader.disk_migrations[("accounts", "0004_user_dashboard_tab")]
+        self.assertTrue(any(getattr(op, "name", "") == "dashboard_tab" for op in mig.operations))
+        # 모델 변경이 마이그레이션에 모두 반영됐는지 (accounts 앱 한정)
+        call_command("makemigrations", "accounts", check=True, dry_run=True, verbosity=0)
+
+
+class DashboardTabPostPermissionTests(TestCase):
+    """RolePermissionMiddleware — POST /dashboard/tab/ 은 Viewer 포함 모든 역할 허용 (POST_ALWAYS_ALLOW)."""
+
+    def test_always_allow_contains_dashboard_tab(self):
+        from .middleware import POST_ALWAYS_ALLOW
+        self.assertIn("/dashboard/tab/", POST_ALWAYS_ALLOW)
+
+    def test_all_roles_can_post_tab(self):
+        for role in ("viewer", "qpe_ops", "qpe_admin"):
+            u = User.objects.create_user(username=f"tab_{role}", password="x", role=role)
+            self.client.force_login(u)
+            resp = self.client.post("/dashboard/tab/", {"tab": "ui"})
+            self.assertEqual(resp.status_code, 204, role)
+            u.refresh_from_db()
+            self.assertEqual(u.dashboard_tab, "ui", role)
+
+    def test_viewer_still_blocked_from_other_posts(self):
+        """허용 경로가 /dashboard/tab/ 한정 — Viewer 의 다른 변경성 POST 는 여전히 차단."""
+        v = User.objects.create_user(username="tab_v2", password="x", role="viewer")
+        self.client.force_login(v)
+        resp = self.client.post("/suites/runs/untriaged/ui/bulk-triage/",
+                                {"verdict": "failure", "case_keys": ["x:1"]})
+        self.assertEqual(resp.status_code, 302)
+        v.refresh_from_db()
+        self.assertEqual(v.dashboard_tab, "api")
+
+
+class ContactMiddlewareTests(TestCase):
+    """Contact(`/contact/`) — Viewer 도 열람·접수·코멘트 가능, 처리(`/contact/admin/`)는 뷰가 관리자만 허용(403)."""
+
+    def test_constants_contain_contact_prefix(self):
+        from .middleware import POST_ALWAYS_ALLOW, _viewer_page_allowed
+        self.assertIn("/contact/", POST_ALWAYS_ALLOW)
+        for path in ("/contact/", "/contact/board/", "/contact/12/", "/contact/12/attachments/3/"):
+            self.assertTrue(_viewer_page_allowed(path), path)
+        # 비슷한 접두어는 허용되지 않는다
+        self.assertFalse(_viewer_page_allowed("/contactx/"))
+        self.assertFalse(_viewer_page_allowed("/suites/"))
+
+    def test_viewer_get_contact_not_redirected(self):
+        v = User.objects.create_user(username="cm_v", password="x", role="viewer")
+        self.client.force_login(v)
+        for path in ("/contact/", "/contact/board/"):
+            resp = self.client.get(path)
+            self.assertEqual(resp.status_code, 200, path)
+
+    def test_viewer_still_blocked_elsewhere(self):
+        v = User.objects.create_user(username="cm_v2", password="x", role="viewer")
+        self.client.force_login(v)
+        resp = self.client.get("/suites/")
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp["Location"], "/")
+
+    def test_all_roles_can_post_new_and_comment(self):
+        from apps.contact.models import ContactItem
+        for role in ("viewer", "tribe_dev", "tribe_lead", "approver", "qpe_ops", "qpe_admin"):
+            user = User.objects.create_user(username=f"cm_{role}", password="x", role=role)
+            self.client.force_login(user)
+            resp = self.client.post("/contact/new/", {"category": "other", "title": f"t-{role}", "body": "b"})
+            self.assertEqual(resp.status_code, 302, role)
+            item = ContactItem.objects.get(title=f"t-{role}")  # 미들웨어가 막았다면 생성되지 않는다
+            self.assertEqual(item.author, user)
+            resp = self.client.post(f"/contact/{item.pk}/comment/", {"body": "c"})
+            self.assertEqual(resp.status_code, 302, role)
+            self.assertEqual(item.comments.count(), 1, role)
+
+    def test_admin_area_forbidden_not_redirected_for_non_admin(self):
+        """미들웨어가 아니라 뷰가 403 을 내야 한다(Viewer POST 도 미들웨어 리다이렉트가 아닌 403)."""
+        from apps.contact.models import ContactItem
+        author = User.objects.create_user(username="cm_author", password="x", role="tribe_dev")
+        item = ContactItem.objects.create(author=author, category="other", title="t", body="b")
+        for role in ("viewer", "tribe_dev", "qpe_ops"):
+            user = User.objects.create_user(username=f"cm_na_{role}", password="x", role=role)
+            self.client.force_login(user)
+            self.assertEqual(self.client.get("/contact/admin/").status_code, 403, role)
+            self.assertEqual(
+                self.client.post(f"/contact/admin/{item.pk}/process/", {"status": "done"}).status_code, 403, role)
+            self.assertEqual(self.client.post(f"/contact/admin/{item.pk}/delete/").status_code, 403, role)
+        item.refresh_from_db()
+        self.assertEqual(item.status, "received")
+
+    def test_unhandled_badge_zero_for_non_admin_context(self):
+        u = User.objects.create_user(username="cm_ctx", password="x", role="viewer")
+        self.client.force_login(u)
+        resp = self.client.get("/contact/")
+        self.assertEqual(resp.context["contact_unhandled_count"], 0)

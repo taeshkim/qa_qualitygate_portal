@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+
+{% block title %}Contact 전체 보기 - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}{% include "contact/_styles.html" %}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Contact · 전체 보기</h1>
+</div>
+
+<p class="ct-notice">
+    다른 분들이 남긴 개선·의견과 처리 상황을 읽기만 할 수 있습니다. 작성자 이름만 보이며 이메일과 첨부 파일은 공개되지 않습니다.
+</p>
+
+{% include "contact/_tabs.html" %}
+
+<form method="get" class="card ct-filter" style="padding:12px 14px;margin-bottom:14px">
+    <label for="ct-f-status" class="text-muted" style="font-size:0.85rem"><i class="fas fa-filter"></i> 상태</label>
+    <select id="ct-f-status" name="status" class="form-input" style="width:auto;min-width:140px" onchange="this.form.submit()">
+        <option value="">전체</option>
+        {% for code, label in status_choices %}
+        <option value="{{ code }}" {% if f_status == code %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <noscript><button type="submit" class="btn btn-sm btn-secondary">적용</button></noscript>
+    <span class="text-muted" style="font-size:0.85rem;margin-left:auto">총 {{ total_count }}건</span>
+</form>
+
+{% if items %}
+{% for item in items %}
+<details class="ct-board-row">
+    <summary>
+        <span class="ct-num">#{{ item.id }}</span>
+        <span class="ct-nowrap text-muted" style="font-size:0.85rem">{{ item.get_category_display }}</span>
+        <span class="ct-board-title">{{ item.title }}</span>
+        {% include "contact/_status_badge.html" %}
+        <span class="text-muted ct-nowrap" style="font-size:0.82rem">{{ item.author_name }} · {{ item.created_at|date:"Y-m-d" }}</span>
+    </summary>
+    <div class="ct-board-inner">
+        <div class="ct-body">{{ item.body|linebreaksbr }}</div>
+        {% if item.handler_comments %}
+        <div class="ct-section-title" style="margin-top:16px">처리 코멘트</div>
+        <div class="ct-thread" style="margin-bottom:0">
+            {% for c in item.handler_comments %}
+            <div class="ct-comment handler">
+                <div class="ct-comment-head">
+                    <span class="ct-who">[처리 담당]</span>
+                    <time>{{ c.created_at|date:"Y-m-d H:i" }}</time>
+                </div>
+                <div class="ct-comment-body">{{ c.body|linebreaksbr }}</div>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+    </div>
+</details>
+{% endfor %}
+{% include "contact/_pagination.html" %}
+{% else %}
+<div class="card"><p class="text-muted" style="margin:0">표시할 개선·의견이 없습니다.</p></div>
+{% endif %}
+{% endblock %}

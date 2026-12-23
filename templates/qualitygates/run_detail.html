@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ run.gate.name }} #{{ run.seq_no }} - Quality Gate Portal{% endblock %}
 
@@ -30,11 +31,20 @@
 {% endif %}
 {% endwith %}
 
+<div class="run-pollbar" id="run-pollbar" data-target="run-status">
+    <span id="run-poll-time" data-time="{{ fetched_at|date:'H:i:s' }}" aria-live="polite" aria-atomic="true">마지막 갱신 {{ fetched_at|date:"H:i:s" }} KST</span>
+    <span id="run-poll-mode">{% if not run.is_terminal %}· 자동 갱신 중(5초){% else %}· 완료 — 자동 갱신 중지{% endif %}</span>
+    <span class="loading-indicator" id="run-poll-loading" style="display:none">갱신 중…</span>
+</div>
+<div id="run-poll-error" class="poll-error" role="alert" style="display:none"></div>
+
 <div id="run-status"
      {% if not run.is_terminal %}
      hx-get="{% url 'qualitygates:run_status_fragment' run.pk %}"
      hx-trigger="every 5s"
      hx-swap="innerHTML"
+     hx-sync="this:drop"
+     hx-request='{"timeout":15000}'
      {% endif %}>
     {% include "qualitygates/_run_status.html" %}
 </div>
@@ -72,6 +82,17 @@
     background: var(--surface); border-radius: 8px; padding: 24px;
     width: 90%; max-width: 520px; max-height: 90vh; overflow-y: auto;
 }
+/* 폴링 상태줄 (오류 배너/갱신 중 표시는 전역 .poll-error / .loading-indicator) */
+.run-pollbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 12px; font-size: .85rem; color: var(--gray-500); }
+.run-pollbar #run-poll-time { color: var(--gray-700); font-weight: 600; }
+/* 실패 요약 배너 — 판정 기준은 views._qg_failed_steps. 폴링 프래그먼트가 <style> 을 다시 주입하지 않도록 여기에 둔다 */
+.qg-fail-summary { border-left: 4px solid var(--danger); margin-bottom: 20px; }
+.qg-fail-summary ul { list-style: none; margin: 10px 0 0; padding: 0; }
+.qg-fail-summary li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); }
+.qg-fail-summary li:first-child { border-top: 0; }
+.qg-fail-summary .qg-fs-actions { display: inline-flex; gap: 6px; margin-left: auto; }
+.qg-step { scroll-margin-top: 16px; }
+.qg-step:target { outline: 2px solid var(--danger); outline-offset: 2px; }
 .qg-param-row { margin-bottom: 12px; }
 .qg-param-row label { display:block; font-weight: 600; margin-bottom: 4px; font-size: 0.9rem; }
 .qg-param-row small { color: var(--gray-600); }
@@ -295,4 +316,5 @@ function closeParamsModal() {
     });
 })();
 </script>
+<script src="{% static 'js/run_poll_status.js' %}?v=20261221a"></script>
 {% endblock %}

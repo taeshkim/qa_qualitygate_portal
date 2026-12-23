@@ -1,6 +1,6 @@
 """TAP(tapilot) API 클라이언트 — UI Test Automation 탭 연동.
 
-TAP 은 같은 호스트에서 운영되는 FastAPI 앱(https://tapilot.jkintra.net)으로,
+TAP 은 같은 호스트에서 운영되는 FastAPI 앱으로(게이트웨이 주소 https://qw.jkintra.net/tap),
 Playwright 기반 UI 자동화 실행을 담당한다. 포털은 이 클라이언트로
 Suite 목록 싱크 / 실행 / 진행 폴링 / 취소 / 케이스별 결과 조회를 한다.
 (스펙 실측: docs/prd_ui_test_automation.md §2, openapi: /api/v2/openapi.json)
@@ -32,17 +32,29 @@ class TapError(Exception):
         self.status = status
 
 
+# 베이스 주소가 이미 API 루트(`/ci-api`·`/api/v2`)로 끝나면 그대로 쓰고, 아니면 `/api/v2` 를 붙인다.
+# 게이트웨이(qw.jkintra.net)는 로그인 없이 키 인증으로 통과시키는 경로가 `/tap/ci-api/` 뿐이라
+# `TAPILOT_API_BASE=https://qw.jkintra.net/tap/ci-api` 로 지정한다(`/tap/api/v2/` 는 SSO 에 막힘).
+_API_ROOT_SUFFIXES = ("/ci-api", "/api/v2")
+
+
 class TapClient:
     def __init__(self, base_url: str | None = None, api_key: str | None = None):
         self.base_url = (base_url or os.getenv("TAPILOT_API_BASE", "https://tapilot.jkintra.net")).rstrip("/")
         self.api_key = api_key or os.getenv("TAPILOT_API_KEY", "")
 
     @property
+    def api_root(self) -> str:
+        if self.base_url.endswith(_API_ROOT_SUFFIXES):
+            return self.base_url
+        return f"{self.base_url}/api/v2"
+
+    @property
     def configured(self) -> bool:
         return bool(self.api_key)
 
     def _request(self, method: str, path: str, **kw):
-        url = f"{self.base_url}/api/v2{path}"
+        url = f"{self.api_root}{path}"
         headers = kw.pop("headers", {})
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"

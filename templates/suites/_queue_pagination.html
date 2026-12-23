@@ -1,0 +1,20 @@
+{# 판정 큐 페이지네이션 — pg: views._queue_pagination (1페이지 50건 고정, 페이지 수 제한 없음) #}
+{% if pg.num_pages > 1 %}
+<nav class="ut-pager" aria-label="페이지 이동" style="display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin:14px 0">
+    {% if pg.has_prev %}
+    <a href="?{{ pg.qs }}&page={{ pg.prev }}" class="btn btn-sm btn-secondary">&laquo; 이전</a>
+    {% endif %}
+    {% for n in pg.window %}
+    {% if n is None %}
+    <span class="text-muted">…</span>
+    {% elif n == pg.page %}
+    <span class="btn btn-sm btn-primary" aria-current="page" style="cursor:default">{{ n }}</span>
+    {% else %}
+    <a href="?{{ pg.qs }}&page={{ n }}" class="btn btn-sm btn-secondary">{{ n }}</a>
+    {% endif %}
+    {% endfor %}
+    {% if pg.has_next %}
+    <a href="?{{ pg.qs }}&page={{ pg.next }}" class="btn btn-sm btn-secondary">다음 &raquo;</a>
+    {% endif %}
+</nav>
+{% endif %}

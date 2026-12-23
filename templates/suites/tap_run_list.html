@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+
+{% block title %}UI(TAP) Run 결과 목록 - Quality Gate Portal{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>UI(TAP) Run 결과 목록</h1>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <a href="{% url 'dashboard:index' %}" class="btn btn-secondary">
+            <i class="fas fa-chart-line"></i> 대시보드
+        </a>
+        <a href="{% url 'suites:suite_list' %}?tab=ui" class="btn btn-secondary">
+            <i class="fas fa-list-ul"></i> UI Test Automation
+        </a>
+    </div>
+</div>
+
+{% if f_status == 'running' %}
+<p class="text-muted" style="margin:-8px 0 16px">
+    <span class="status-badge status-running">실행 중</span>
+    대시보드 <strong>Running Now</strong> 의 드릴다운입니다 — 지금 대기/실행 중인 TAP Run {{ shown_count }}건.
+    <a href="{% url 'suites:tap_run_list' %}">완료 Run 결과 목록 보기</a>
+</p>
+{% else %}
+<p class="text-muted" style="margin:-8px 0 16px">
+    대시보드 <strong>UI 결과 분포 도넛</strong>의 드릴다운입니다 (UI · 케이스 단위 도넛 드릴다운, 최근 <strong>14일</strong>) —
+    완료된 TAP Run 목록(최신 {{ shown_count }}건 표시). 도넛은 <strong>케이스 단위</strong>로 집계되며,
+    장애 = 실패 케이스 중 Skip 으로 판정되지 않은 것(미분류 포함)이며, 판정은 <strong>실패 케이스별</strong>입니다.
+</p>
+{% endif %}
+
+<form method="get" class="card" style="padding:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px">
+    <div>
+        <label class="text-muted" style="font-size:.8rem;display:block;margin-bottom:2px">Suite</label>
+        <select name="suite" class="form-input">
+            <option value="">전체</option>
+            {% for s in tap_suites %}
+            <option value="{{ s.pk }}" {% if f_suite == s.pk|stringformat:'s' %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div>
+        <label class="text-muted" style="font-size:.8rem;display:block;margin-bottom:2px">결과</label>
+        <select name="result" class="form-input">
+            <option value="">전체</option>
+            <option value="success" {% if f_result == 'success' %}selected{% endif %}>Pass</option>
+            <option value="failure" {% if f_result == 'failure' %}selected{% endif %}>Failure (장애)</option>
+            <option value="skip" {% if f_result == 'skip' %}selected{% endif %}>Skip</option>
+        </select>
+    </div>
+    <button type="submit" class="btn btn-primary"><i class="fas fa-filter"></i> 필터</button>
+</form>
+
+<div class="card">
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Suite</th>
+                    <th>세션</th>
+                    <th>케이스 (P / F / Others)</th>
+                    <th>결과</th>
+                    <th>시작</th>
+                    <th>상세</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for tr in tap_runs %}
+                <tr>
+                    <td><strong>{{ tr.tap_suite.name }}</strong></td>
+                    <td class="mono" style="font-size:0.88em">
+                        #{{ tr.session_id }}{% if tr.attempt > 1 %} <span class="text-muted" title="재시도">(시도 {{ tr.attempt }})</span>{% endif %}
+                    </td>
+                    <td class="mono" style="font-size:0.88em">
+                        <span class="text-success">{{ tr.passed }}</span> /
+                        <span class="text-danger">{{ tr.failed }}</span> /
+                        <span class="text-muted">{{ tr.others }}</span>
+                        <span class="text-muted"> · {{ tr.total_cases }}</span>
+                    </td>
+                    <td>
+                        {% if tr.is_active %}
+                        <span class="status-badge status-running">{{ tr.result_label }}</span>
+                        {% elif tr.failed == 0 %}
+                        <span class="status-badge status-pass">PASS</span>
+                        {% else %}
+                        {% if tr.failure_n %}<a href="{% url 'suites:tap_run_detail' tr.pk %}?show=failure" class="status-badge no-icon status-fail" style="text-decoration:none" title="장애 판정 케이스만 보기">🔴 장애 {{ tr.failure_n }}</a>{% endif %}
+                        {% if tr.skip_n %}<a href="{% url 'suites:tap_run_detail' tr.pk %}?show=skip" class="status-badge no-icon status-na" style="text-decoration:none" title="Skip 판정 케이스만 보기 (자동화 판정 오류 의심 및 자동화 코드 이슈 추정)">⏭️ Skip {{ tr.skip_n }}</a>{% endif %}
+                        {% if tr.untriaged_n %}<a href="{% url 'suites:tap_run_detail' tr.pk %}?show=pending" class="status-badge status-fail" style="text-decoration:none" title="미분류(판정 대기) 실패 케이스만 보기 — 장애로 집계">FAIL {{ tr.untriaged_n }}</a>{% endif %}
+                        {% endif %}
+                    </td>
+                    <td>{{ tr.started_at|date:"m-d H:i" }}</td>
+                    <td>
+                        <a href="{% url 'suites:tap_run_detail' tr.pk %}" class="btn btn-sm btn-secondary" title="TAP Run 상세">
+                            <i class="fas fa-magnifying-glass"></i>
+                        </a>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-muted" style="text-align:center;padding:28px">표시할 UI(TAP) Run 이 없습니다.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

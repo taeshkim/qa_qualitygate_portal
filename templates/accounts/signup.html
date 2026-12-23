@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>회원가입 - Quality Gate Portal</title>
     {% load static %}
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}?v=20261221b">
 </head>
 <body>
     <div class="login-container">
@@ -63,7 +63,7 @@
             </form>
 
             <div style="margin-top:16px;text-align:center">
-                <a href="{% url 'accounts:login' %}" style="color:var(--primary);font-size:0.9rem">
+                <a href="{% url 'accounts:login' %}" style="color:var(--primary-text);font-size:0.9rem">
                     이미 계정이 있으신가요? 로그인
                 </a>
             </div>

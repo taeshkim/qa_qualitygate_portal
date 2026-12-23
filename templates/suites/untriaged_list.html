@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}미 장애 판정 - Quality Gate Portal{% endblock %}
 
@@ -15,18 +16,59 @@
     </div>
 </div>
 
-<p class="text-muted" style="margin:-8px 0 16px">
-    아직 <strong>장애 / Skip 판정이 되지 않은 실패 Job</strong> 목록입니다.
+{# ── API / UI 탭 ── #}
+<div class="ut-tabs" style="display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid var(--gray-300);flex-wrap:wrap">
+    <a href="{% url 'suites:untriaged_list' %}?kind=api"
+       class="ut-tab{% if kind == 'api' %} active{% endif %}"
+       style="padding:8px 16px;text-decoration:none;font-weight:600;border-bottom:3px solid {% if kind == 'api' %}#4f46e5{% else %}transparent{% endif %};color:{% if kind == 'api' %}#4f46e5{% else %}var(--gray-500){% endif %};margin-bottom:-1px">
+        API (Jenkins)
+        <span class="status-badge {% if api_count %}status-fail{% else %}status-na{% endif %}" style="margin-left:4px">{{ api_count }}</span>
+    </a>
+    <a href="{% url 'suites:untriaged_list' %}?kind=ui"
+       class="ut-tab{% if kind == 'ui' %} active{% endif %}"
+       style="padding:8px 16px;text-decoration:none;font-weight:600;border-bottom:3px solid {% if kind == 'ui' %}#0891b2{% else %}transparent{% endif %};color:{% if kind == 'ui' %}#0891b2{% else %}var(--gray-500){% endif %};margin-bottom:-1px">
+        UI (TAP)
+        <span class="status-badge {% if ui_count %}status-fail{% else %}status-na{% endif %}" style="margin-left:4px">{{ ui_count }}</span>
+    </a>
+</div>
+
+<p class="text-muted" style="margin:0 0 16px">
+    {% if kind == 'ui' %}
+    아직 <strong>장애 / Skip 판정이 되지 않은 UI(TAP) 실패 케이스</strong> 목록입니다 — <strong>실패 케이스 1건이 판정 1건</strong>이며 케이스마다 담당자가 확인해 판정합니다.
     각 행을 <strong>장애(Failure)</strong> 또는 <strong>Skip(자동화 판정 오류 의심)</strong> 으로 확정하면
-    이 목록에서 사라집니다. 판정 결과는 대시보드 <em>서비스 품질 지표</em> 에 반영됩니다.
+    이 목록에서 사라집니다. 판정 결과는 대시보드 <em>UI 서비스 품질 지표</em>(케이스 단위)에 반영됩니다.
+    {% else %}
+    아직 <strong>장애 / Skip 판정이 되지 않은 API(Jenkins) 실패 스텝</strong> 목록입니다 — <strong>실패 스텝 1건이 판정 1건</strong>이며 스텝마다 담당자가 확인해 판정합니다.
+    각 행을 <strong>장애(Failure)</strong> 또는 <strong>Skip(자동화 판정 오류 의심)</strong> 으로 확정하면
+    이 목록에서 사라집니다. 판정 결과는 대시보드 <em>API 서비스 품질 지표</em>(스텝 단위)에 반영됩니다.
+    {% endif %}
     체크박스로 여러 건을 골라 <strong>일괄 판정</strong>할 수도 있습니다.
-    {% if truncated %}
-    <br>대기 <strong>{{ total_count }}</strong>건 중 최신 <strong>{{ shown_count }}</strong>건을 표시합니다.
+    <strong>Skip</strong> 은 <strong>원인</strong>과 <strong>조치사항</strong>을 모두 입력해야 합니다.
+    {% if pg.num_pages > 1 %}
+    <br>대기 <strong>{{ total_count }}</strong>건 중 <strong>{{ pg.start }}~{{ pg.end }}</strong>번째를 표시합니다 ({{ pg.page }} / {{ pg.num_pages }} 페이지, 페이지당 {{ pg.size }}건).
     {% endif %}
 </p>
+<p class="text-muted" style="margin:-8px 0 16px;font-size:0.9em">
+    <span class="recur-badge"><i class="fas fa-rotate-right" aria-hidden="true"></i> 조치 후 재발생</span>
+    조치사항을 적어 Skip 한 건이 <strong>조치 판정일 다음 날 이후 같은 Suite · 같은 {% if kind == 'ui' %}케이스{% else %}스텝{% endif %}로 다시 실패</strong>한 경우입니다.
+    이런 건은 신규 대기와 섞이지 않도록 <strong>목록 아래 «이미 조치한 건» 섹션</strong>에 따로 모아 이전 조치 내용과 함께 보여 줍니다.
+</p>
 
-{% if suite_counts %}
+{% if kind == 'ui' %}
+{# 브랜드(잡코리아/알바몬/…) 탭 — Suite 이름 접두사(jk-/am-/gj-)로 구분, 건수는 판정 대기 케이스 수 #}
+<div class="ut-brand-tabs" style="display:flex;gap:8px;margin:-4px 0 14px;flex-wrap:wrap">
+    {% for t in brand_tabs %}
+    <a href="{% url 'suites:untriaged_list' %}?kind=ui{% if t.key %}&brand={{ t.key }}{% endif %}"
+       style="padding:6px 14px;border-radius:16px;text-decoration:none;font-size:0.9em;font-weight:600;border:1px solid {% if t.active %}#0891b2{% else %}var(--gray-300){% endif %};background:{% if t.active %}#0891b2{% else %}transparent{% endif %};color:{% if t.active %}#fff{% else %}var(--gray-600){% endif %}">
+        {{ t.label }} ({{ t.count }}건)
+    </a>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if kind == 'api' and suite_counts %}
 <form method="get" class="card" style="padding:12px 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px">
+    <input type="hidden" name="kind" value="api">
     <span class="text-muted" style="font-size:0.85em;white-space:nowrap">
         <i class="fas fa-filter"></i> Suite 필터 <span style="font-size:0.9em">(복수 선택)</span>
     </span>
@@ -39,35 +81,34 @@
     </label>
     {% endfor %}
     {% if is_filtered %}
-    <a href="{% url 'suites:untriaged_list' %}" class="btn btn-sm btn-secondary">전체 보기</a>
+    <a href="{% url 'suites:untriaged_list' %}?kind=api" class="btn btn-sm btn-secondary">전체 보기</a>
     {% endif %}
 </form>
 {% endif %}
 
+{# 일괄 판정 폼 — 보이는 내용 없이 hidden 값만 보유. 버튼(도구줄)·체크박스는 form="ut-bulk-form" 로 연결 #}
+{% if user.can_write %}
+{% if tap_cases or recur_cases or api_steps or recur_steps %}
+<form id="ut-bulk-form" method="post" action="{% if kind == 'ui' %}{% url 'suites:untriaged_bulk_triage_ui' %}{% else %}{% url 'suites:untriaged_bulk_triage' %}{% endif %}">
+    {% csrf_token %}
+    {% if kind == 'ui' %}<input type="hidden" name="brand" value="{{ brand }}">{% endif %}
+    {% for sid in selected_suite_ids %}<input type="hidden" name="filter_suite" value="{{ sid }}">{% endfor %}<input type="hidden" name="page" value="{{ pg.page }}">
+    <input type="hidden" name="reason" value="">
+    <input type="hidden" name="action" value="">
+</form>
+{% endif %}
+{% endif %}
+
+{% if kind == 'ui' %}
+{# ═════════ UI (TAP) — 실패 케이스 1건 = 판정 1건 ═════════ #}
 <div class="card">
     <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
         <h2 class="card-title" style="margin:0">
-            판정 대기 <span style="color:#e11d48">{{ total_count }}</span>건
-            {% if is_filtered %}<span class="text-muted" style="font-size:0.72em;font-weight:normal">(Suite 필터 적용됨)</span>{% endif %}
+            UI 판정 대기 <span style="color:var(--danger-text)">{{ total_count }}</span>건
+            <span class="text-muted" style="font-size:0.72em;font-weight:normal">(실패 케이스 단위)</span>
+            {% if recur_count %}<span class="recur-note">+ 조치 후 재발생 {{ recur_count }}건</span>{% endif %}
         </h2>
-        {% if user.can_write and job_runs %}
-        <form id="ut-bulk-form" method="post" action="{% url 'suites:untriaged_bulk_triage' %}"
-              style="display:flex;gap:8px;align-items:center">
-            {% csrf_token %}
-            {% for sid in selected_suite_ids %}<input type="hidden" name="filter_suite" value="{{ sid }}">{% endfor %}
-            <span id="ut-selected-count" class="text-muted" style="font-size:0.85em">선택 0건</span>
-            <button type="submit" name="verdict" value="failure" class="btn btn-sm btn-danger"
-                    id="ut-bulk-failure" disabled
-                    onclick="return confirm('선택한 ' + utSelectedCount() + '건을 실제 장애(Failure)로 일괄 판정합니다.\n담당자에게 F/U 알림이 갈 수 있습니다.');">
-                🔴 선택 일괄 장애
-            </button>
-            <button type="submit" name="verdict" value="skip" class="btn btn-sm btn-secondary"
-                    id="ut-bulk-skip" disabled
-                    onclick="return confirm('선택한 ' + utSelectedCount() + '건을 자동화 판정 오류 의심(Skip)으로 일괄 처리합니다.');">
-                ⏭️ 선택 일괄 Skip
-            </button>
-        </form>
-        {% endif %}
+        {% if user.can_write and tap_cases %}{% include "suites/_ut_bulk_toolbar.html" with primary=True %}{% endif %}
     </div>
     <div class="table-wrapper">
         <table class="table">
@@ -75,111 +116,196 @@
                 <tr>
                     {% if user.can_write %}
                     <th style="width:34px;text-align:center">
-                        <input type="checkbox" id="ut-check-all" title="전체 선택/해제" style="cursor:pointer">
+                        <input type="checkbox" id="ut-check-all" class="ut-check-all" data-group="new" title="전체 선택/해제" aria-label="이 목록 전체 선택/해제" style="cursor:pointer">
                     </th>
                     {% endif %}
-                    <th>Suite</th>
-                    <th>Run</th>
-                    <th>Job (worker)</th>
-                    <th>실패 시각</th>
-                    <th>로그</th>
+                    <th>실패 케이스</th>
+                    <th>Suite · 세션</th>
+                    <th>자동 진단</th>
+                    <th>발생</th>
+                    <th>링크</th>
                     <th style="text-align:right">판정</th>
                 </tr>
             </thead>
             <tbody>
-                {% for jr in job_runs %}
-                <tr>
-                    {% if user.can_write %}
-                    <td style="text-align:center">
-                        <input type="checkbox" class="ut-check" name="job_run_ids" value="{{ jr.pk }}"
-                               form="ut-bulk-form" style="cursor:pointer">
-                    </td>
-                    {% endif %}
-                    <td><strong>{{ jr.suite_run.suite.name }}</strong></td>
-                    <td>
-                        {% if jr.suite_run.seq_no %}
-                        <a href="{% url 'suites:run_detail' jr.suite_run.pk %}" class="mono" style="font-size:0.85em;text-decoration:none">
-                            <span style="color:var(--gray-600)">{{ jr.suite_run.suite.short_label }}</span> · #{{ jr.suite_run.seq_no }}
-                        </a>
-                        {% else %}
-                        <a href="{% url 'suites:run_detail' jr.suite_run.pk %}" class="text-muted">Detail</a>
-                        {% endif %}
-                    </td>
-                    <td class="mono" style="font-size:0.9em">{{ jr.job.job_name }}</td>
-                    <td>{{ jr.completed_at|default:jr.started_at|date:"m-d H:i" }}</td>
-                    <td>
-                        <a href="{% url 'suites:job_run_error_log' jr.pk %}" class="btn btn-sm btn-secondary" title="에러 로그 상세">
-                            <i class="fas fa-magnifying-glass"></i>
-                        </a>
-                    </td>
-                    <td style="text-align:right;white-space:nowrap">
-                        {% if user.can_write %}
-                        <form action="{% url 'suites:job_run_triage' jr.pk %}" method="post" style="display:inline"
-                              onsubmit="return confirm('이 실패를 실제 장애(Failure)로 판정합니다.\n담당자에게 F/U 알림이 갈 수 있습니다.');">
-                            {% csrf_token %}
-                            {% for sid in selected_suite_ids %}<input type="hidden" name="filter_suite" value="{{ sid }}">{% endfor %}
-                            <input type="hidden" name="verdict" value="failure">
-                            <button type="submit" class="btn btn-sm btn-danger">🔴 장애</button>
-                        </form>
-                        <form action="{% url 'suites:job_run_triage' jr.pk %}" method="post" style="display:inline"
-                              onsubmit="return confirm('자동화 판정 오류 의심 및 자동화 코드 이슈 추정으로 Skip 처리합니다.');">
-                            {% csrf_token %}
-                            {% for sid in selected_suite_ids %}<input type="hidden" name="filter_suite" value="{{ sid }}">{% endfor %}
-                            <input type="hidden" name="verdict" value="skip">
-                            <button type="submit" class="btn btn-sm btn-secondary">⏭️ Skip</button>
-                        </form>
-                        {% else %}
-                        <span class="text-muted" style="font-size:0.82em">권한 없음</span>
-                        {% endif %}
-                    </td>
-                </tr>
+                {% for c in tap_cases %}{% include "suites/_ut_ui_row.html" with group="new" %}
                 {% empty %}
                 <tr>
                     <td colspan="{% if user.can_write %}7{% else %}6{% endif %}" class="text-muted" style="text-align:center;padding:28px">
-                        🎉 판정 대기 중인 실패가 없습니다.
+                        {% if recur_cases %}신규 판정 대기 없음 — 아래 <strong>조치 후 재발생 {{ recur_count }}건</strong>을 확인하세요.{% else %}🎉 판정 대기 중인 UI(TAP) 실패 케이스가 없습니다.{% endif %}
                     </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
     </div>
+    {% include "suites/_queue_pagination.html" %}
 </div>
+
+{% if recur_cases %}
+<div class="card recur-card" id="ut-recur" style="margin-top:16px">
+    <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 class="card-title" style="margin:0">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i> 이미 조치한 건 — 조치 후 재발생 ({{ recur_count }}건)
+        </h2>
+        {% if user.can_write %}{% include "suites/_ut_bulk_toolbar.html" %}{% endif %}
+    </div>
+    <p class="text-muted" style="margin:0 0 10px;font-size:0.9em">
+        아래 케이스는 <strong>이전에 조치사항을 적고 Skip 처리</strong>했는데 그 다음 날 이후 같은 TAP Suite 에서 같은 케이스가 다시 실패했습니다. 이전 조치로 해결되지 않았는지 확인하고 다시 판정하세요.
+        {% if recur_count > recur_shown_limit %}<br><strong>상위 {{ recur_shown_limit }}건만 표시</strong>합니다 (전체 {{ recur_count }}건).{% endif %}
+    </p>
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    {% if user.can_write %}
+                    <th style="width:34px;text-align:center">
+                        <input type="checkbox" class="ut-check-all" data-group="recur" title="전체 선택/해제" aria-label="재발생 목록 전체 선택/해제" style="cursor:pointer">
+                    </th>
+                    {% endif %}
+                    <th>실패 케이스</th>
+                    <th>Suite · 세션</th>
+                    <th>자동 진단</th>
+                    <th>발생</th>
+                    <th>이전 조치</th>
+                    <th>링크</th>
+                    <th style="text-align:right">판정</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in recur_cases %}{% include "suites/_ut_ui_row.html" with group="recur" recur_row=True %}{% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+{% else %}
+{# ═════════ API (Jenkins) — 실패 스텝 1건 = 판정 1건 ═════════ #}
+<div class="card">
+    <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 class="card-title" style="margin:0">
+            API 판정 대기 <span style="color:var(--danger-text)">{{ total_count }}</span>건
+            <span class="text-muted" style="font-size:0.72em;font-weight:normal">(실패 스텝 단위)</span>
+            {% if recur_count %}<span class="recur-note">+ 조치 후 재발생 {{ recur_count }}건</span>{% endif %}
+            {% if is_filtered %}<span class="text-muted" style="font-size:0.72em;font-weight:normal">(Suite 필터 적용됨)</span>{% endif %}
+        </h2>
+        {% if user.can_write and api_steps %}{% include "suites/_ut_bulk_toolbar.html" with primary=True %}{% endif %}
+    </div>
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    {% if user.can_write %}
+                    <th style="width:34px;text-align:center">
+                        <input type="checkbox" id="ut-check-all" class="ut-check-all" data-group="new" title="전체 선택/해제" aria-label="이 목록 전체 선택/해제" style="cursor:pointer">
+                    </th>
+                    {% endif %}
+                    <th>실패 스텝</th>
+                    <th>Suite · Run</th>
+                    <th>Job (worker)</th>
+                    <th>발생</th>
+                    <th>링크</th>
+                    <th style="text-align:right">판정</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in api_steps %}{% include "suites/_ut_api_row.html" with group="new" %}
+                {% empty %}
+                <tr>
+                    <td colspan="{% if user.can_write %}7{% else %}6{% endif %}" class="text-muted" style="text-align:center;padding:28px">
+                        {% if recur_steps %}신규 판정 대기 없음 — 아래 <strong>조치 후 재발생 {{ recur_count }}건</strong>을 확인하세요.{% else %}🎉 판정 대기 중인 API(Jenkins) 실패 스텝이 없습니다.{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "suites/_queue_pagination.html" %}
+</div>
+
+{% if recur_steps %}
+<div class="card recur-card" id="ut-recur" style="margin-top:16px">
+    <div class="section-head" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <h2 class="card-title" style="margin:0">
+            <i class="fas fa-rotate-right" aria-hidden="true"></i> 이미 조치한 건 — 조치 후 재발생 ({{ recur_count }}건)
+        </h2>
+        {% if user.can_write %}{% include "suites/_ut_bulk_toolbar.html" %}{% endif %}
+    </div>
+    <p class="text-muted" style="margin:0 0 10px;font-size:0.9em">
+        아래 스텝은 <strong>이전에 조치사항을 적고 Skip 처리</strong>했는데 그 다음 날 이후 같은 Suite 에서 같은 스텝이 다시 실패했습니다. 이전 조치로 해결되지 않았는지 확인하고 다시 판정하세요.
+        {% if recur_count > recur_shown_limit %}<br><strong>상위 {{ recur_shown_limit }}건만 표시</strong>합니다 (전체 {{ recur_count }}건).{% endif %}
+    </p>
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    {% if user.can_write %}
+                    <th style="width:34px;text-align:center">
+                        <input type="checkbox" class="ut-check-all" data-group="recur" title="전체 선택/해제" aria-label="재발생 목록 전체 선택/해제" style="cursor:pointer">
+                    </th>
+                    {% endif %}
+                    <th>실패 스텝</th>
+                    <th>Suite · Run</th>
+                    <th>Job (worker)</th>
+                    <th>발생</th>
+                    <th>이전 조치</th>
+                    <th>링크</th>
+                    <th style="text-align:right">판정</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for s in recur_steps %}{% include "suites/_ut_api_row.html" with group="recur" recur_row=True %}{% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
-{% if user.can_write and job_runs %}
+{% if user.can_write %}
+{% if api_steps or recur_steps or tap_cases or recur_cases %}
+<script src="{% static 'js/skip_triage.js' %}?v=20261222a"></script>
 <script>
 (function () {
-    var checkAll = document.getElementById("ut-check-all");
     var boxes = Array.prototype.slice.call(document.querySelectorAll(".ut-check"));
-    var countEl = document.getElementById("ut-selected-count");
-    var btnFailure = document.getElementById("ut-bulk-failure");
-    var btnSkip = document.getElementById("ut-bulk-skip");
+    var checkAlls = Array.prototype.slice.call(document.querySelectorAll(".ut-check-all"));
+    var countEls = Array.prototype.slice.call(document.querySelectorAll(".ut-selected-count"));
+    var btnFailures = Array.prototype.slice.call(document.querySelectorAll(".ut-bulk-failure"));
+    var btnSkips = Array.prototype.slice.call(document.querySelectorAll(".ut-bulk-skip"));
 
     window.utSelectedCount = function () {
         return boxes.filter(function (b) { return b.checked; }).length;
     };
 
-    function refresh() {
-        var n = window.utSelectedCount();
-        countEl.textContent = "선택 " + n + "건";
-        btnFailure.disabled = n === 0;
-        btnSkip.disabled = n === 0;
-        if (checkAll) {
-            checkAll.checked = n > 0 && n === boxes.length;
-            checkAll.indeterminate = n > 0 && n < boxes.length;
-        }
+    function groupBoxes(group) {
+        return boxes.filter(function (b) { return b.getAttribute("data-group") === group; });
     }
 
-    if (checkAll) {
-        checkAll.addEventListener("change", function () {
-            boxes.forEach(function (b) { b.checked = checkAll.checked; });
-            refresh();
+    function refresh() {
+        var n = window.utSelectedCount();
+        countEls.forEach(function (el) { el.textContent = "선택 " + n + "건"; });
+        btnFailures.concat(btnSkips).forEach(function (b) { b.disabled = n === 0; });
+        checkAlls.forEach(function (all) {
+            var gb = groupBoxes(all.getAttribute("data-group"));
+            var k = gb.filter(function (b) { return b.checked; }).length;
+            all.checked = k > 0 && k === gb.length;
+            all.indeterminate = k > 0 && k < gb.length;
         });
     }
+
+    checkAlls.forEach(function (all) {
+        all.addEventListener("change", function () {
+            groupBoxes(all.getAttribute("data-group")).forEach(function (b) { b.checked = all.checked; });
+            refresh();
+        });
+    });
     boxes.forEach(function (b) { b.addEventListener("change", refresh); });
     refresh();
 })();
 </script>
+{% endif %}
 {% endif %}
 {% endblock %}

@@ -840,7 +840,7 @@ def send_tap_run_event(event_type: str, tap_run) -> bool:
 
     if event_type == E.TAP_RUN_FAILED:
         failed_cases = [
-            c for c in (tap_run.raw_cases_json or [])
+            c for c in tap_run.cases
             if str(c.get("status", "")).lower() in ("failed", "error")
         ][:5]
         if failed_cases:

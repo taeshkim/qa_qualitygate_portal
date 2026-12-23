@@ -1,0 +1,18 @@
+{# 첨부 목록 — item, attachments. 이미지는 ?inline=1 썸네일 + 클릭 시 다운로드 #}
+{% if attachments %}
+<ul class="ct-att">
+    {% for a in attachments %}
+    <li>
+        {% if a.is_image %}
+        <a href="{% url 'contact:attachment' item.pk a.id %}" title="{{ a.original_name }} 다운로드">
+            <img src="{% url 'contact:attachment' item.pk a.id %}?inline=1" alt="{{ a.original_name }}" loading="lazy">
+        </a>
+        {% endif %}
+        <a class="ct-att-link" href="{% url 'contact:attachment' item.pk a.id %}"><i class="fas fa-paperclip"></i> {{ a.original_name }}</a>
+        <span class="ct-att-size">{{ a.size|filesizeformat }}</span>
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="text-muted" style="margin:0;font-size:0.88rem">첨부 파일이 없습니다.</p>
+{% endif %}

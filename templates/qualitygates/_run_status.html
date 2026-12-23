@@ -2,6 +2,8 @@
       data-run-status="{{ run.status }}"
       data-run-gate="{{ run.gate.name }}"
       data-run-terminal="{% if run.is_terminal %}1{% else %}0{% endif %}"
+      data-fetched-at="{{ fetched_at|date:'H:i:s' }}"
+      data-polling="{% if run.is_terminal %}0{% else %}1{% endif %}"
       hidden></span>
 
 <!-- Result Banner -->
@@ -15,19 +17,21 @@
             {% elif run.is_failed %}
             <span class="result-large status-fail">FAIL</span>
             {% elif run.status == "building_image" %}
-            <span class="result-large status-running" style="font-size:1.5rem">Building Image...</span>
+            <span class="result-large status-running" style="font-size:1.5rem">이미지 빌드 중...</span>
             {% elif run.status == "deploying" %}
-            <span class="result-large status-running" style="font-size:1.5rem">Deploying...</span>
+            <span class="result-large status-running" style="font-size:1.5rem">배포 중...</span>
             {% elif run.status == "waiting_deploy" %}
             <span class="result-large status-running" style="font-size:1.5rem">배포 대기 중...</span>
             {% elif run.status == "waiting_test" %}
-            <span class="result-large status-running" style="font-size:1.5rem">Waiting for Test...</span>
+            <span class="result-large status-running" style="font-size:1.5rem">테스트 대기 중...</span>
             {% elif run.status == "testing" %}
             {% if run.gate.parallel_test %}
-            <span class="result-large status-running" style="font-size:1.5rem">Testing 병렬 ({{ sec2_done }}/{{ sec2_total }} 완료)...</span>
+            <span class="result-large status-running" style="font-size:1.5rem">테스트 병렬 실행 중 ({{ sec2_done }}/{{ sec2_total }} 완료)...</span>
             {% else %}
-            <span class="result-large status-running" style="font-size:1.5rem">Testing ({{ sec2_done|add:1 }}/{{ sec2_total }})...</span>
+            <span class="result-large status-running" style="font-size:1.5rem">테스트 실행 중 ({{ sec2_done|add:1 }}/{{ sec2_total }})...</span>
             {% endif %}
+            {% elif run.status == "pending" %}
+            <span class="result-large status-na" style="font-size:1.5rem">대기 중...</span>
             {% else %}
             <span class="result-large status-na" style="font-size:1.5rem">{{ run.status_display }}</span>
             {% endif %}
@@ -41,12 +45,34 @@
               onsubmit="return confirm('이 Run을 취소하시겠습니까? 진행 중인 Jenkins 빌드는 중단(abort)됩니다.');">
             {% csrf_token %}
             <button type="submit" class="btn btn-sm btn-danger">
-                <i class="fas fa-ban"></i> Run 취소
+                <i class="fas fa-ban" aria-hidden="true"></i> Run 취소
             </button>
         </form>
         {% endif %}
     </div>
 </div>
+
+<!-- 실패 요약 (실패한 단계가 있을 때만) — 판정 기준은 views._qg_failed_steps (단계 카드 qg-step-fail 과 동일) -->
+{% if failed_steps %}
+<div class="card qg-fail-summary" id="fail-summary" role="region" aria-label="실패 요약">
+    <h2 class="card-title" style="margin-bottom:0">
+        <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+        <span class="text-danger">실패 단계 {{ failed_steps|length }}개</span>
+    </h2>
+    <ul>
+        {% for st in failed_steps %}
+        <li>
+            <a href="#{{ st.anchor }}"><strong>{{ st.label }}</strong></a>
+            <span class="status-badge status-fail">실패</span>
+            <span class="qg-fs-actions">
+                {% if st.error_url %}<a href="{{ st.error_url }}" class="btn btn-sm btn-danger"><i class="fas fa-bug" aria-hidden="true"></i> Error Log</a>{% endif %}
+                {% if st.console_url %}<a href="{{ st.console_url }}" class="btn btn-sm btn-secondary"><i class="fas fa-terminal" aria-hidden="true"></i> Console</a>{% endif %}
+            </span>
+        </li>
+        {% endfor %}
+    </ul>
+</div>
+{% endif %}
 
 <!-- Pipeline Steps -->
 <div class="card" style="margin-bottom:20px">
@@ -55,23 +81,23 @@
         <!-- Section 1: Image Build + 검수대상 환경 배포 -->
         <div class="qg-section">
         <div class="qg-section-title">
-            <i class="fas fa-hammer"></i>
+            <i class="fas fa-hammer" aria-hidden="true"></i>
             <span>빌드 &amp; 검수대상 환경 배포</span>
             <span class="qg-section-count">({{ sec1_done }}/{{ sec1_total }})</span>
         </div>
         <div class="qg-pipeline-row">
         {% if run.image_stage_present %}
         <!-- Step: Image Build -->
-        <div class="qg-step {% if run.status == 'building_image' %}qg-step-active{% elif run.image_completed_at and run.status != 'image_build_failed' %}qg-step-done{% elif run.status == 'image_build_failed' %}qg-step-fail{% endif %}">
+        <div id="step-image" class="qg-step {% if run.status == 'building_image' %}qg-step-active{% elif run.image_completed_at and run.status != 'image_build_failed' %}qg-step-done{% elif run.status == 'image_build_failed' %}qg-step-fail{% endif %}">
             <div class="qg-step-header">
                 <span class="qg-step-number">1</span>
                 <strong>Image Build</strong>
                 {% if run.status == "building_image" %}
-                <span class="status-badge status-running">Running</span>
+                <span class="status-badge status-running">실행 중</span>
                 {% elif run.status == "image_build_failed" %}
-                <span class="status-badge status-fail">Failed</span>
+                <span class="status-badge status-fail">실패</span>
                 {% elif run.image_completed_at %}
-                <span class="status-badge status-pass">Done</span>
+                <span class="status-badge status-pass">완료</span>
                 {% endif %}
             </div>
             <div class="qg-step-body">
@@ -84,19 +110,19 @@
                 {% endif %}
                 {% if run.image_git_branch %}
                 <div title="{{ run.image_git_branch }}">
-                    <i class="fas fa-code-branch"></i>
+                    <i class="fas fa-code-branch" aria-hidden="true"></i>
                     <span class="mono">{{ run.image_git_branch }}</span>
                 </div>
                 {% endif %}
                 {% if run.image_git_commit %}
                 <div title="{{ run.image_git_commit }}">
-                    <i class="fas fa-hashtag"></i>
+                    <i class="fas fa-hashtag" aria-hidden="true"></i>
                     <span class="mono">{{ run.image_git_commit|slice:":8" }}</span>
                 </div>
                 {% endif %}
                 {% if run.image_app_tag %}
                 <div title="{{ run.image_app_tag }}">
-                    <i class="fas fa-tag"></i>
+                    <i class="fas fa-tag" aria-hidden="true"></i>
                     <span class="mono">{{ run.image_app_tag }}</span>
                 </div>
                 {% endif %}
@@ -104,8 +130,7 @@
                 <div style="margin-top:8px">
                     <div class="stage-pipeline">
                         {% for stage in run.image_stages_json %}
-                        <span class="stage-dot stage-{{ stage.status|lower }}"
-                              title="{{ forloop.counter }}. {{ stage.name }}"></span>
+                        {% include "_stage_dot.html" with stage=stage n=forloop.counter %}
                         {% endfor %}
                     </div>
                     {% if run.image_current_stage %}
@@ -117,17 +142,17 @@
                 <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
                     {% if run.image_build_url %}
                     <a href="{{ run.image_build_url }}" target="_blank" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-external-link-alt"></i> Jenkins
+                        <i class="fas fa-external-link-alt" aria-hidden="true"></i> Jenkins
                     </a>
                     {% endif %}
                     {% if run.image_console_output %}
                     <a href="{% url 'qualitygates:image_console' run.pk %}" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-terminal"></i> Console
+                        <i class="fas fa-terminal" aria-hidden="true"></i> Console
                     </a>
                     {% if run.status == "image_build_failed" %}
                     <a href="{% url 'qualitygates:image_error_log' run.pk %}" class="btn btn-sm btn-danger"
                        title="콘솔 로그에서 실패 원인만 파싱해서 보여줍니다">
-                        <i class="fas fa-bug"></i> Error Log
+                        <i class="fas fa-bug" aria-hidden="true"></i> Error Log
                     </a>
                     {% endif %}
                     {% endif %}
@@ -138,18 +163,18 @@
         {% endif %}
 
         <!-- Step: Deploy -->
-        <div class="qg-step {% if run.status == 'deploying' %}qg-step-active{% elif run.deploy_completed_at %}qg-step-done{% elif run.status == 'deploy_failed' %}qg-step-fail{% elif run.status == 'waiting_deploy' %}qg-step-waiting{% endif %}">
+        <div id="step-deploy" class="qg-step {% if run.status == 'deploying' %}qg-step-active{% elif run.deploy_completed_at %}qg-step-done{% elif run.status == 'deploy_failed' %}qg-step-fail{% elif run.status == 'waiting_deploy' %}qg-step-waiting{% endif %}">
             <div class="qg-step-header">
                 <span class="qg-step-number">{{ step_offset|add:1 }}</span>
                 <strong>검수대상 환경 배포</strong>
                 {% if run.status == "deploying" %}
-                <span class="status-badge status-running">Running</span>
+                <span class="status-badge status-running">실행 중</span>
                 {% elif run.deploy_completed_at %}
-                <span class="status-badge status-pass">Done</span>
+                <span class="status-badge status-pass">완료</span>
                 {% elif run.status == "deploy_failed" %}
-                <span class="status-badge status-fail">Failed</span>
+                <span class="status-badge status-fail">실패</span>
                 {% elif run.status == "waiting_deploy" %}
-                <span class="status-badge status-na">Waiting</span>
+                <span class="status-badge status-pending">대기</span>
                 {% endif %}
             </div>
             <div class="qg-step-body">
@@ -164,8 +189,7 @@
                 <div style="margin-top:8px">
                     <div class="stage-pipeline">
                         {% for stage in run.deploy_stages_json %}
-                        <span class="stage-dot stage-{{ stage.status|lower }}"
-                              title="{{ forloop.counter }}. {{ stage.name }}"></span>
+                        {% include "_stage_dot.html" with stage=stage n=forloop.counter %}
                         {% endfor %}
                     </div>
                     {% if run.deploy_current_stage %}
@@ -198,7 +222,7 @@
                         <form method="post" action="{% url 'qualitygates:argocd_retry' run.pk 'deploy' %}" style="display:inline;margin-left:8px">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-sm btn-secondary" title="Argo CD 에 refresh+sync 를 다시 요청합니다">
-                                <i class="fas fa-redo"></i> Retry Sync
+                                <i class="fas fa-redo" aria-hidden="true"></i> Retry Sync
                             </button>
                         </form>
                         {% endif %}
@@ -211,7 +235,7 @@
                     {% endif %}
                     {% if run.show_deploy_argocd_error %}
                     <div style="margin-top:4px;font-size:0.8rem;color:var(--danger)">
-                        <i class="fas fa-exclamation-circle"></i> {{ run.deploy_argocd_sync_error }}
+                        <i class="fas fa-exclamation-circle" aria-hidden="true"></i> {{ run.deploy_argocd_sync_error }}
                     </div>
                     {% endif %}
                 </div>
@@ -220,24 +244,24 @@
                 <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
                     {% if run.deploy_build_url %}
                     <a href="{{ run.deploy_build_url }}" target="_blank" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-external-link-alt"></i> Jenkins
+                        <i class="fas fa-external-link-alt" aria-hidden="true"></i> Jenkins
                     </a>
                     {% endif %}
                     {% if run.deploy_console_output %}
                     <a href="{% url 'qualitygates:deploy_console' run.pk %}" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-terminal"></i> Console
+                        <i class="fas fa-terminal" aria-hidden="true"></i> Console
                     </a>
                     {% if run.status == "deploy_failed" %}
                     <a href="{% url 'qualitygates:deploy_error_log' run.pk %}" class="btn btn-sm btn-danger"
                        title="콘솔 로그에서 실패 원인만 파싱해서 보여줍니다">
-                        <i class="fas fa-bug"></i> Error Log
+                        <i class="fas fa-bug" aria-hidden="true"></i> Error Log
                     </a>
                     {% endif %}
                     {% endif %}
                     {% if run.deploy_argocd_sync_requested_at %}
                     <a href="{{ run.gate.deploy_argocd_app_url }}" target="_blank" class="btn btn-sm btn-secondary"
                        title="Argo CD 콘솔에서 sync 진행 상태를 직접 확인">
-                        <i class="fas fa-ship"></i> Argo CD
+                        <i class="fas fa-ship" aria-hidden="true"></i> Argo CD
                     </a>
                     {% endif %}
                 </div>
@@ -251,13 +275,13 @@
         <!-- Section 2: Test Suites -->
         <div class="qg-section qg-section-tests">
         <div class="qg-section-title">
-            <i class="fas fa-vial"></i>
+            <i class="fas fa-vial" aria-hidden="true"></i>
             <span>테스트</span>
             <span class="qg-section-count">({{ sec2_done }}/{{ sec2_total }})</span>
         </div>
         <div class="qg-pipeline-row qg-pipeline-row-tests">
         {% for tr in test_runs %}
-        <div class="qg-step {% if tr.status == 'testing' %}qg-step-active{% elif tr.status == 'passed' %}qg-step-done{% elif tr.status == 'failed' %}qg-step-fail{% elif tr.status == 'waiting' %}qg-step-waiting{% endif %}">
+        <div id="step-test-{{ tr.pk }}" class="qg-step {% if tr.status == 'testing' %}qg-step-active{% elif tr.status == 'passed' %}qg-step-done{% elif tr.status == 'failed' %}qg-step-fail{% elif tr.status == 'waiting' %}qg-step-waiting{% endif %}">
             <div class="qg-step-header">
                 <span class="qg-step-number">{{ forloop.counter|add:1|add:step_offset }}</span>
                 <strong>QG-{{ tr.gate_suite.test_suite.name }}</strong>
@@ -265,13 +289,13 @@
                 <span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:10px;font-size:0.75rem;background:var(--gray-200,#e5e7eb);color:var(--gray-600,#4b5563);vertical-align:middle">재시도 {{ tr.attempt }}/{{ tr.retry_limit }}</span>
                 {% endif %}
                 {% if tr.status == "testing" %}
-                <span class="status-badge status-running">Testing</span>
+                <span class="status-badge status-running">실행 중</span>
                 {% elif tr.status == "passed" %}
-                <span class="status-badge status-pass">Pass</span>
+                <span class="status-badge status-pass">PASS</span>
                 {% elif tr.status == "failed" %}
-                <span class="status-badge status-fail">Fail</span>
+                <span class="status-badge status-fail">FAIL</span>
                 {% elif tr.status == "waiting" %}
-                <span class="status-badge status-na">Waiting</span>
+                <span class="status-badge status-pending">대기</span>
                 {% endif %}
             </div>
             <div class="qg-step-body">
@@ -287,8 +311,7 @@
                 <div style="margin-top:8px">
                     <div class="stage-pipeline">
                         {% for stage in tr.job_run.display_stages_json %}
-                        <span class="stage-dot stage-{{ stage.status|lower }}"
-                              title="{{ forloop.counter }}. {{ stage.name|default:'Stage' }}"></span>
+                        {% include "_stage_dot.html" with stage=stage n=forloop.counter %}
                         {% endfor %}
                     </div>
                     <div class="stage-current">
@@ -301,17 +324,17 @@
                 <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
                     {% if tr.job_run.jenkins_build_url %}
                     <a href="{{ tr.job_run.jenkins_build_url }}" target="_blank" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-external-link-alt"></i> Jenkins
+                        <i class="fas fa-external-link-alt" aria-hidden="true"></i> Jenkins
                     </a>
                     {% endif %}
                     {% if tr.job_run.console_output %}
                     <a href="{% url 'suites:job_run_console' tr.job_run.pk %}" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-terminal"></i> Console
+                        <i class="fas fa-terminal" aria-hidden="true"></i> Console
                     </a>
                     {% if tr.status == "failed" or tr.job_run.status == "failure" %}
                     <a href="{% url 'suites:job_run_error_log' tr.job_run.pk %}" class="btn btn-sm btn-danger"
                        title="콘솔 로그에서 실패 원인만 파싱해서 보여줍니다">
-                        <i class="fas fa-bug"></i> Error Log
+                        <i class="fas fa-bug" aria-hidden="true"></i> Error Log
                     </a>
                     {% endif %}
                     {% endif %}
@@ -324,6 +347,12 @@
                 {% endif %}
             </div>
         </div>
+        {% empty %}
+        <div class="empty-state">
+            <i class="fas fa-vial empty-state-icon" aria-hidden="true"></i>
+            <p class="empty-state-title">등록된 테스트가 없습니다.</p>
+            <p class="empty-state-hint">이 게이트에 Test Suite 가 연결돼 있지 않아 검수 단계가 비어 있습니다.</p>
+        </div>
         {% endfor %}
         </div>
         </div>
@@ -333,22 +362,22 @@
         <!-- Section 3: 검수통과 환경 배포 -->
         <div class="qg-section">
         <div class="qg-section-title">
-            <i class="fas fa-rocket"></i>
+            <i class="fas fa-rocket" aria-hidden="true"></i>
             <span>검수통과 환경 배포</span>
             <span class="qg-section-count">({{ sec3_done }}/{{ sec3_total }})</span>
         </div>
         <div class="qg-pipeline-row">
         <!-- Step: Prod Deploy -->
-        <div class="qg-step {% if run.status == 'prod_deploying' %}qg-step-active{% elif run.status == 'completed' %}qg-step-done{% elif run.status == 'prod_deploy_failed' %}qg-step-fail{% elif run.status == 'qg_passed' %}qg-step-waiting{% endif %}">
+        <div id="step-prod" class="qg-step {% if run.status == 'prod_deploying' %}qg-step-active{% elif run.status == 'completed' %}qg-step-done{% elif run.status == 'prod_deploy_failed' %}qg-step-fail{% elif run.status == 'qg_passed' %}qg-step-waiting{% endif %}">
             <div class="qg-step-header">
                 <span class="qg-step-number">{{ test_runs|length|add:2|add:step_offset }}</span>
                 <strong>검수통과 환경 배포</strong>
                 {% if run.status == "prod_deploying" %}
-                <span class="status-badge status-running">Deploying</span>
+                <span class="status-badge status-running">배포 중</span>
                 {% elif run.status == "completed" %}
-                <span class="status-badge status-pass">Done</span>
+                <span class="status-badge status-pass">완료</span>
                 {% elif run.status == "prod_deploy_failed" %}
-                <span class="status-badge status-fail">Failed</span>
+                <span class="status-badge status-fail">실패</span>
                 {% elif run.status == "qg_passed" %}
                 <span class="status-badge status-na" title="검수 통과 — 검수통과 환경 배포 승인 대기">승인 대기</span>
                 {% endif %}
@@ -365,8 +394,7 @@
                 <div style="margin-top:8px">
                     <div class="stage-pipeline">
                         {% for stage in run.prod_stages_json %}
-                        <span class="stage-dot stage-{{ stage.status|lower }}"
-                              title="{{ forloop.counter }}. {{ stage.name }}"></span>
+                        {% include "_stage_dot.html" with stage=stage n=forloop.counter %}
                         {% endfor %}
                     </div>
                     {% if run.prod_current_stage %}
@@ -399,7 +427,7 @@
                         <form method="post" action="{% url 'qualitygates:argocd_retry' run.pk 'prod' %}" style="display:inline;margin-left:8px">
                             {% csrf_token %}
                             <button type="submit" class="btn btn-sm btn-secondary" title="Argo CD 에 refresh+sync 를 다시 요청합니다">
-                                <i class="fas fa-redo"></i> Retry Sync
+                                <i class="fas fa-redo" aria-hidden="true"></i> Retry Sync
                             </button>
                         </form>
                         {% endif %}
@@ -412,7 +440,7 @@
                     {% endif %}
                     {% if run.show_prod_argocd_error %}
                     <div style="margin-top:4px;font-size:0.8rem;color:var(--danger)">
-                        <i class="fas fa-exclamation-circle"></i> {{ run.prod_argocd_sync_error }}
+                        <i class="fas fa-exclamation-circle" aria-hidden="true"></i> {{ run.prod_argocd_sync_error }}
                     </div>
                     {% endif %}
                 </div>
@@ -421,24 +449,24 @@
                 <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
                     {% if run.prod_build_url %}
                     <a href="{{ run.prod_build_url }}" target="_blank" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-external-link-alt"></i> Jenkins
+                        <i class="fas fa-external-link-alt" aria-hidden="true"></i> Jenkins
                     </a>
                     {% endif %}
                     {% if run.prod_console_output %}
                     <a href="{% url 'qualitygates:prod_console' run.pk %}" class="btn btn-sm btn-secondary">
-                        <i class="fas fa-terminal"></i> Console
+                        <i class="fas fa-terminal" aria-hidden="true"></i> Console
                     </a>
                     {% if run.status == "prod_deploy_failed" %}
                     <a href="{% url 'qualitygates:prod_error_log' run.pk %}" class="btn btn-sm btn-danger"
                        title="콘솔 로그에서 실패 원인만 파싱해서 보여줍니다">
-                        <i class="fas fa-bug"></i> Error Log
+                        <i class="fas fa-bug" aria-hidden="true"></i> Error Log
                     </a>
                     {% endif %}
                     {% endif %}
                     {% if run.prod_argocd_sync_requested_at %}
                     <a href="{{ run.gate.prod_argocd_app_url }}" target="_blank" class="btn btn-sm btn-secondary"
                        title="Argo CD 콘솔에서 sync 진행 상태를 직접 확인">
-                        <i class="fas fa-ship"></i> Argo CD
+                        <i class="fas fa-ship" aria-hidden="true"></i> Argo CD
                     </a>
                     {% endif %}
                 </div>
@@ -458,7 +486,7 @@
     <p style="margin-bottom:12px;font-size:1.1rem"><strong>이미지 빌드 완료!</strong> 검수대상 환경 배포를 실행하시겠습니까?</p>
     <button type="button" class="btn btn-primary" style="font-size:1rem;padding:12px 32px"
             onclick="openDeployModal('{% url 'qualitygates:deploy_params' run.pk %}', '{% url 'qualitygates:deploy_trigger' run.pk %}', '{{ csrf_token }}')">
-        <i class="fas fa-rocket"></i> 검수대상 환경 배포 실행
+        <i class="fas fa-rocket" aria-hidden="true"></i> 검수대상 환경 배포 실행
     </button>
 </div>
 {% endif %}
@@ -467,11 +495,11 @@
 <div class="card" style="text-align:center;padding:24px">
     <p style="margin-bottom:6px;font-size:1.1rem"><strong>QG 검수 통과 — 검수통과 환경 배포 승인 대기</strong></p>
     <p style="margin-bottom:12px;color:var(--gray-600);font-size:0.92rem">
-        <i class="fas fa-info-circle"></i> 이 단계가 운영 배포 전 <strong>최종 승인</strong>입니다. 아래 버튼을 누르면 검수통과 환경 배포가 <strong>승인·실행</strong>됩니다.
+        <i class="fas fa-info-circle" aria-hidden="true"></i> 이 단계가 운영 배포 전 <strong>최종 승인</strong>입니다. 아래 버튼을 누르면 검수통과 환경 배포가 <strong>승인·실행</strong>됩니다.
     </p>
     <button type="button" class="btn btn-primary" style="font-size:1rem;padding:12px 32px"
             onclick="openProdModal('{% url 'qualitygates:prod_deploy_params' run.pk %}', '{% url 'qualitygates:prod_deploy' run.pk %}', '{{ csrf_token }}')">
-        <i class="fas fa-rocket"></i> 승인 후 검수통과 환경 배포 실행
+        <i class="fas fa-rocket" aria-hidden="true"></i> 승인 후 검수통과 환경 배포 실행
     </button>
 </div>
 {% endif %}
@@ -499,25 +527,25 @@
               onsubmit="return confirm('이미지/배포는 그대로 두고 실패한 테스트부터 다시 실행합니다. 계속하시겠습니까?');">
             {% csrf_token %}
             <button type="submit" class="btn btn-primary" style="font-size:1rem;padding:12px 32px">
-                <i class="fas fa-vial"></i> 테스트만 재실행
+                <i class="fas fa-vial" aria-hidden="true"></i> 테스트만 재실행
             </button>
         </form>
         {% endif %}
         {% if run.can_rerun_deploy_only %}
         <button type="button" class="btn btn-primary" style="font-size:1rem;padding:12px 32px"
                 onclick="openDeployModal('{% url 'qualitygates:deploy_params' run.pk %}', '{% url 'qualitygates:deploy_trigger' run.pk %}', '{{ csrf_token }}')">
-            <i class="fas fa-rocket"></i> 검수대상 배포만 재실행
+            <i class="fas fa-rocket" aria-hidden="true"></i> 검수대상 배포만 재실행
         </button>
         {% endif %}
         {% if run.can_rerun_prod_only %}
         <button type="button" class="btn btn-primary" style="font-size:1rem;padding:12px 32px"
                 onclick="openProdModal('{% url 'qualitygates:prod_deploy_params' run.pk %}', '{% url 'qualitygates:prod_deploy' run.pk %}', '{{ csrf_token }}')">
-            <i class="fas fa-rocket"></i> 검수통과 배포만 재실행
+            <i class="fas fa-rocket" aria-hidden="true"></i> 검수통과 배포만 재실행
         </button>
         {% endif %}
         <button type="button" class="btn btn-secondary" style="font-size:1rem;padding:12px 32px"
                 onclick="openRerunModal('{% url 'qualitygates:gate_run_params' run.gate.pk %}', '{% url 'qualitygates:gate_run' run.gate.pk %}', '{{ csrf_token }}')">
-            <i class="fas fa-redo"></i> 처음부터 재실행
+            <i class="fas fa-redo" aria-hidden="true"></i> 처음부터 재실행
         </button>
     </div>
 </div>

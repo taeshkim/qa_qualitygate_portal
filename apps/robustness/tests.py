@@ -6,6 +6,7 @@ from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils import timezone
 
 from apps.notifications import events as nev
 from apps.suites.models import TestSuite, TestSuiteJob, TestSuiteRun
@@ -1311,3 +1312,124 @@ class ScheduleTriggerNowTapBranchTests(TestCase):
         mock_trigger_once.assert_not_called()
         self.schedule.refresh_from_db()
         self.assertIsNotNone(self.schedule.started_at)  # 세션 없으면 새로 시작
+
+
+class ClaimTriggerTurnSlotTests(TestCase):
+    """`_claim_trigger_turn` — last_triggered_at 에 now 가 아니라 정시 슬롯을 저장해 지연이 쌓이지 않는다(VOC #1)."""
+
+    def setUp(self):
+        from datetime import timedelta
+        self.td = timedelta
+        self.suite = TestSuite.objects.create(name="SlotSuite", jenkins_folder_path="s/p")
+        self.job = TestSuiteJob.objects.create(
+            suite=self.suite, job_name="j1", job_full_path="s/p/j1", order=0)
+        self.schedule = _make_schedule(self.suite, interval=120)
+        self.base = timezone.now().replace(microsecond=0) - self.td(hours=10)
+
+    def _claim_at(self, lta, now):
+        RobustnessSchedule.objects.filter(pk=self.schedule.pk).update(last_triggered_at=lta)
+        self.schedule.refresh_from_db()
+        with mock.patch("apps.robustness.services.timezone.now", return_value=now):
+            ok = services._claim_trigger_turn(self.schedule)
+        self.schedule.refresh_from_db()
+        return ok
+
+    def test_first_trigger_uses_now_as_anchor(self):
+        self.assertTrue(self._claim_at(None, self.base))
+        self.assertEqual(self.schedule.last_triggered_at, self.base)
+
+    def test_late_sweep_keeps_slot_not_now(self):
+        """예정 시각보다 47초 늦게 스윕돼도 저장되는 기준은 정시 슬롯 — 다음 실행이 밀리지 않는다."""
+        late = self.base + self.td(minutes=120, seconds=47)
+        self.assertTrue(self._claim_at(self.base, late))
+        self.assertEqual(self.schedule.last_triggered_at, self.base + self.td(minutes=120))
+        self.assertEqual(self.schedule.next_trigger_at, self.base + self.td(minutes=240))
+
+    def test_no_drift_over_many_cycles(self):
+        """매 회차 0~60초 늦게 스윕돼도 하루(12회) 뒤 기준이 정확히 12×interval."""
+        lta = self.base
+        RobustnessSchedule.objects.filter(pk=self.schedule.pk).update(last_triggered_at=lta)
+        for i in range(1, 13):
+            now = self.base + self.td(minutes=120 * i, seconds=(i * 17) % 61)
+            self.schedule.refresh_from_db()
+            with mock.patch("apps.robustness.services.timezone.now", return_value=now):
+                self.assertTrue(services._claim_trigger_turn(self.schedule))
+        self.schedule.refresh_from_db()
+        self.assertEqual(self.schedule.last_triggered_at, self.base + self.td(minutes=120 * 12))
+
+    def test_not_due_yet_returns_false_and_keeps_value(self):
+        now = self.base + self.td(minutes=119, seconds=59)
+        self.assertFalse(self._claim_at(self.base, now))
+        self.assertEqual(self.schedule.last_triggered_at, self.base)
+
+    def test_exactly_due_triggers(self):
+        self.assertTrue(self._claim_at(self.base, self.base + self.td(minutes=120)))
+        self.assertEqual(self.schedule.last_triggered_at, self.base + self.td(minutes=120))
+
+    def test_missed_cycles_skip_to_latest_slot_single_trigger(self):
+        """서버 중단으로 5회차를 놓쳐도 1회만 돌리고 기준은 now 이하의 마지막 정시 슬롯, 다음은 그 다음 슬롯."""
+        now = self.base + self.td(minutes=120 * 5 + 30)
+        self.assertTrue(self._claim_at(self.base, now))
+        self.assertEqual(self.schedule.last_triggered_at, self.base + self.td(minutes=120 * 5))
+        self.assertEqual(self.schedule.next_trigger_at, self.base + self.td(minutes=120 * 6))
+        # 같은 시각의 두 번째 스윕은 트리거하지 않는다(몰아 돌리기 없음)
+        with mock.patch("apps.robustness.services.timezone.now", return_value=now):
+            self.assertFalse(services._claim_trigger_turn(self.schedule))
+
+    def test_concurrent_sweep_only_one_claims(self):
+        """오래된 prev 로 점유를 시도하는 두 번째 호출은 조건부 UPDATE 에서 탈락한다."""
+        stale = RobustnessSchedule.objects.get(pk=self.schedule.pk)
+        late = self.base + self.td(minutes=121)
+        self.assertTrue(self._claim_at(self.base, late))
+        stale.last_triggered_at = self.base  # 다른 sweep 가 읽어 둔 옛 값
+        with mock.patch("apps.robustness.services.timezone.now", return_value=late):
+            self.assertFalse(services._claim_trigger_turn(stale))
+
+    def test_stopped_schedule_never_claims(self):
+        RobustnessSchedule.objects.filter(pk=self.schedule.pk).update(is_running=False)
+        self.schedule.refresh_from_db()
+        self.assertFalse(services._claim_trigger_turn(self.schedule))
+
+    def test_zero_interval_does_not_crash(self):
+        RobustnessSchedule.objects.filter(pk=self.schedule.pk).update(interval_minutes=0)
+        self.assertTrue(self._claim_at(self.base, self.base + self.td(minutes=3)))
+
+
+class TriggerOnceMarkTriggeredTests(TestCase):
+    """sweep 경로는 `_trigger_once` 끝에서 last_triggered_at 을 now 로 덮어쓰지 않고, 수동 실행은 그대로 now 로 갱신한다."""
+
+    def setUp(self):
+        self.suite = TestSuite.objects.create(name="MarkSuite", jenkins_folder_path="m/p")
+        TestSuiteJob.objects.create(suite=self.suite, job_name="j1", job_full_path="m/p/j1", order=0)
+        self.schedule = _make_schedule(self.suite, interval=120)
+        self.slot = timezone.now().replace(microsecond=0) - timezone.timedelta(minutes=30)
+        RobustnessSchedule.objects.filter(pk=self.schedule.pk).update(last_triggered_at=self.slot)
+        self.schedule.refresh_from_db()
+
+    def _run(self, **kwargs):
+        fake = mock.MagicMock()
+        fake.get_last_build_info.return_value = {"building": False}
+        fake.trigger_job.return_value = {"build_number": 1}
+        with (
+            mock.patch.object(TestSuite, "get_jenkins_client", return_value=fake),
+            mock.patch("apps.robustness.services.send_suite_run_event_async", create=True),
+        ):
+            return services._trigger_once(self.schedule, **kwargs)
+
+    def test_sweep_mode_keeps_slot(self):
+        self.assertIsNotNone(self._run(mark_triggered=False))
+        self.schedule.refresh_from_db()
+        self.assertEqual(self.schedule.last_triggered_at, self.slot)
+
+    def test_manual_mode_sets_now(self):
+        self.assertIsNotNone(self._run())
+        self.schedule.refresh_from_db()
+        self.assertGreater(self.schedule.last_triggered_at, self.slot)
+
+    def test_sweep_schedule_passes_mark_triggered_false(self):
+        RobustnessSchedule.objects.filter(pk=self.schedule.pk).update(
+            last_triggered_at=timezone.now() - timezone.timedelta(minutes=125))
+        self.schedule.refresh_from_db()
+        with mock.patch("apps.robustness.services._trigger_once") as m:
+            services.sweep_schedule(self.schedule)
+        m.assert_called_once_with(self.schedule, mark_triggered=False)

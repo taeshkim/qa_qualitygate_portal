@@ -1,0 +1,42 @@
+{% comment %}대시보드 도넛 카드 1개(차트 + 접근성 대체 표) — _stat_panel.html 에서 include.
+with: kind, unit, donut_url(드릴다운 목록 URL — 부모 _stat_panel 에서 `url as`), icon, title, key("quality"|"skip"),
+d(views._chart_alt 의 도넛 항목 {total, rate, rows[{label,n,pct}]}), second_param("failure"|"skip" — 두 번째 항목의 result 값).
+데이터가 0 건이면 canvas 대신 «—» + «데이터 없음»(0.000% 통과율과 구분)을 서버에서 그린다.{% endcomment %}
+<div class="chart-card">
+    <h3><span class="chart-ic"><i class="fas {{ icon }}" aria-hidden="true"></i></span>{{ kind|upper }} {{ title }} (14일)</h3>
+    {% if d.total %}
+    <div class="chart-wrap" style="position:relative;width:100%;max-width:240px;margin:0 auto">
+        <canvas id="chart-dist-{{ key }}-{{ kind }}-canvas" role="img" aria-label="{{ kind|upper }} {{ title }} ({{ unit }} 단위, 최근 14일) — 총 {{ d.total }}건 중 {{ d.rows.0.label }} {{ d.rows.0.n }}건({{ d.rows.0.pct }}), {{ d.rows.1.label }} {{ d.rows.1.n }}건({{ d.rows.1.pct }}). Pass Rate {{ d.rate }}%. 같은 데이터는 아래 «표로 보기» 에서 확인할 수 있습니다."></canvas>
+        <div class="doughnut-center" id="doughnut-{{ key }}-{{ kind }}-center">
+            <div class="dc-num" id="doughnut-{{ key }}-{{ kind }}-total">{{ d.rate }}%</div>
+            <div class="dc-label">Pass Rate</div>
+        </div>
+    </div>
+    {% else %}
+    <div class="chart-wrap donut-empty" id="doughnut-{{ key }}-{{ kind }}-center" role="img" aria-label="{{ kind|upper }} {{ title }} — 데이터 없음 (최근 14일 집계 대상이 없습니다. 통과율 0% 가 아닙니다)">
+        <div class="empty-state">
+            <p class="empty-state-title"><span aria-hidden="true">—</span> 데이터 없음</p>
+            <p class="empty-state-hint">최근 14일 집계 대상 없음 (통과율 0% 아님)</p>
+        </div>
+    </div>
+    {% endif %}
+    {% if kind == "ui" %}<div class="dist-note">케이스 단위</div>{% endif %}
+    <details class="alt-data">
+        <summary>표로 보기 <span class="alt-sub">— 항목별 건수·비율</span></summary>
+        <div class="alt-scroll">
+        <table class="alt-table">
+            <caption>{{ kind|upper }} {{ title }} — 최근 14일, {{ unit }} 단위. 항목 이름을 누르면 해당 결과의 목록(Run 단위)으로 이동합니다.</caption>
+            <thead><tr><th scope="col">항목</th><th scope="col" class="num">건수</th><th scope="col" class="num">비율</th></tr></thead>
+            <tbody>
+            {% for r in d.rows %}
+                <tr>
+                    <th scope="row"><a href="{{ donut_url }}?result={% if forloop.first %}success{% else %}{{ second_param }}{% endif %}" title="{{ r.label }} 목록 · {{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">{{ r.label }}</a></th>
+                    <td class="num">{{ r.n }}</td>
+                    <td class="num">{{ r.pct }}</td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </details>
+</div>

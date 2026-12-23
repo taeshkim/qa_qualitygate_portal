@@ -1,0 +1,9 @@
+{# 첨부 선택 영역(파일 선택·끌어다 놓기·스크린샷 붙여넣기) — static/js/contact_form.js 가 [data-cf] 폼 안의 data-cf-* 요소를 제어. #}
+<div class="ct-drop" data-cf-drop tabindex="0">
+    <div><i class="fas fa-cloud-upload-alt"></i> 파일을 여기로 끌어다 놓거나, 이 양식 안에서 <strong>Ctrl+V</strong> 로 스크린샷을 붙여 넣으세요.</div>
+    <button type="button" class="btn btn-sm btn-secondary" data-cf-pick><i class="fas fa-paperclip"></i> 파일 선택</button>
+    <input type="file" name="files" multiple data-cf-input style="display:none">
+    <div class="ct-hint">파일당 {{ max_file_mb|default:10 }}MB 이하, 최대 {{ max_files|default:5 }}개까지 붙일 수 있습니다.</div>
+</div>
+<div class="ct-msg" data-cf-msg role="alert"></div>
+<ul class="ct-files" data-cf-list></ul>

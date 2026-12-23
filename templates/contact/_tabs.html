@@ -1,0 +1,5 @@
+{# 내가 올린 개선·의견 | 전체 보기 탭 — tab: "mine" | "board" #}
+<div class="ct-tabs">
+    <a href="{% url 'contact:index' %}" class="ct-tab{% if tab == 'mine' %} active{% endif %}">내가 올린 개선·의견</a>
+    <a href="{% url 'contact:board' %}" class="ct-tab{% if tab == 'board' %} active{% endif %}">전체 보기</a>
+</div>

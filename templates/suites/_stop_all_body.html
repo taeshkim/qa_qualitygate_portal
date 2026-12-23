@@ -1,0 +1,33 @@
+{# Stop All 모달 본문 — queue.html 최초 렌더와 «?stop_all_preview=1» 재조회 응답이 같은 조각을 쓴다. #}
+<div id="stop-all-data" data-total="{{ stop_all.total }}">
+    {% if stop_all.total == 0 %}
+    <p class="stop-all-summary stop-all-empty">대상 없음 — 지금 중단할 Reliability 스케줄·Suite Run·고아 Run 이 없습니다.</p>
+    {% else %}
+    <p class="stop-all-summary">
+        Reliability 스케줄 {{ stop_all.schedules.count }}
+        &middot; Suite Run {{ stop_all.suite_runs.count }}
+        &middot; 고아 Run {{ stop_all.orphan_runs.count }}
+    </p>
+    {% endif %}
+    <div class="stop-all-group">
+        <h3>Reliability 스케줄 ({{ stop_all.schedules.count }})</h3>
+        {% if stop_all.schedules.names %}
+        <ul>{% for n in stop_all.schedules.names %}<li>{{ n }}</li>{% endfor %}</ul>
+        {% if stop_all.schedules.more %}<div class="stop-all-more">외 {{ stop_all.schedules.more }}건</div>{% endif %}
+        {% else %}<div class="stop-all-none">없음</div>{% endif %}
+    </div>
+    <div class="stop-all-group">
+        <h3>Suite Run ({{ stop_all.suite_runs.count }})</h3>
+        {% if stop_all.suite_runs.names %}
+        <ul>{% for n in stop_all.suite_runs.names %}<li>{{ n }}</li>{% endfor %}</ul>
+        {% if stop_all.suite_runs.more %}<div class="stop-all-more">외 {{ stop_all.suite_runs.more }}건</div>{% endif %}
+        {% else %}<div class="stop-all-none">없음</div>{% endif %}
+    </div>
+    <div class="stop-all-group">
+        <h3>고아 Run ({{ stop_all.orphan_runs.count }})</h3>
+        {% if stop_all.orphan_runs.names %}
+        <ul>{% for n in stop_all.orphan_runs.names %}<li>{{ n }}</li>{% endfor %}</ul>
+        {% if stop_all.orphan_runs.more %}<div class="stop-all-more">외 {{ stop_all.orphan_runs.more }}건</div>{% endif %}
+        {% else %}<div class="stop-all-none">없음</div>{% endif %}
+    </div>
+</div>

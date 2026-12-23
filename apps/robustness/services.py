@@ -24,6 +24,7 @@ from apps.integrations.jenkins import JenkinsError
 from apps.notifications import events as nev
 from apps.notifications.services import send_suite_run_event_async, send_tap_run_event_async
 from apps.suites.models import TestSuiteJobRun, TestSuiteRun
+from apps.suites.step_parser import record_job_steps_safe
 from apps.suites.throttle import claim_trigger_slot
 from apps.suites.views import _abort_suite_run, _poll_run_status, _try_trigger_next, pick_idle_job
 
@@ -192,6 +193,7 @@ def _timeout_unfinished_runs(schedule: RobustnessSchedule) -> int:
                 jr.status = TestSuiteJobRun.Status.FAILURE
                 jr.completed_at = now
                 jr.save(update_fields=["status", "completed_at", "console_output"])
+                record_job_steps_safe(jr, jr.console_output or "")
                 affected_jobs += 1
             elif jr.status in (
                 TestSuiteJobRun.Status.PENDING,
@@ -205,6 +207,7 @@ def _timeout_unfinished_runs(schedule: RobustnessSchedule) -> int:
                 jr.status = TestSuiteJobRun.Status.FAILURE
                 jr.completed_at = now
                 jr.save(update_fields=["status", "completed_at", "console_output"])
+                record_job_steps_safe(jr, jr.console_output or "")
                 affected_jobs += 1
 
         all_jrs = suite_run.job_runs.all()
@@ -307,8 +310,12 @@ def _trigger_all_pending(suite_run: TestSuiteRun) -> None:
             job_run.save(update_fields=["status", "completed_at", "console_output"])
 
 
-def _trigger_once(schedule: RobustnessSchedule) -> RobustnessRun | None:
-    """해당 스케줄의 Test Suite 를 1회 실행한다."""
+def _trigger_once(schedule: RobustnessSchedule, *, mark_triggered: bool = True) -> RobustnessRun | None:
+    """해당 스케줄의 Test Suite 를 1회 실행한다.
+
+    ``mark_triggered=True``(수동 실행) 면 끝에서 ``last_triggered_at`` 을 now 로 갱신 — 수동 실행이 interval 기준이 된다.
+    sweep 경로는 ``_claim_trigger_turn`` 이 이미 정시 슬롯을 저장했으므로 ``False`` 로 호출해 덮어쓰지 않는다.
+    """
     suite = schedule.test_suite
     jobs = list(suite.jobs.filter(is_active=True, is_target=True).order_by("order"))
     if not jobs:
@@ -389,9 +396,9 @@ def _trigger_once(schedule: RobustnessSchedule) -> RobustnessRun | None:
     # 토글(SUITE_RUN_STARTED)·토큰/채널 미설정은 send_* 내부에서 silent 처리.
     send_suite_run_event_async(nev.SUITE_RUN_STARTED, suite_run)
 
-    now = timezone.now()
-    schedule.last_triggered_at = now
-    schedule.save(update_fields=["last_triggered_at"])
+    if mark_triggered:
+        schedule.last_triggered_at = timezone.now()
+        schedule.save(update_fields=["last_triggered_at"])
     return robustness_run
 
 
@@ -429,21 +436,31 @@ def _claim_trigger_turn(schedule: RobustnessSchedule) -> bool:
     """interval 도래 판정 + race-free 트리거 슬롯 점유 (conditional UPDATE).
 
     Jenkins/TAP 스케줄 공용 — 동시 sweep 중 정확히 1개만 True 를 받는다.
-    True 반환 시 schedule.last_triggered_at 이 now 로 갱신돼 있다.
+
+    **슬롯(정시) 기준**: 다음 실행 = `last_triggered_at + interval` 이므로 `last_triggered_at` 에는
+    «실제로 돈 시각(now)» 이 아니라 **예정 시각(슬롯)** 을 저장한다. now 를 저장하면 1분 주기 sweep 의
+    지연(0~60초 + 소요)이 매 회차 기준에 쌓여 며칠 뒤 스케줄들이 한 시각에 몰린다(VOC #1).
+      · 최초(None)         → now 가 기준(anchor)
+      · 정상 도래          → prev + interval (실제 시작이 늦어도 기준은 정시 슬롯에 머문다)
+      · 여러 회차 놓침     → 밀린 회차를 몰아 돌리지 않고 1회만 돌린 뒤 «now 이하의 마지막 슬롯» 으로
+                             건너뛴다(다음 실행은 그 다음 정시 슬롯)
+    True 반환 시 schedule.last_triggered_at 이 점유한 슬롯 시각으로 갱신돼 있다.
     """
     now = timezone.now()
     prev_lta = schedule.last_triggered_at
     qs = RobustnessSchedule.objects.filter(pk=schedule.pk, is_running=True)
     if prev_lta is None:
         qs = qs.filter(last_triggered_at__isnull=True)
+        slot = now
     else:
-        threshold = now - timedelta(minutes=schedule.interval_minutes)
-        if prev_lta > threshold:
+        interval = timedelta(minutes=max(schedule.interval_minutes, 1))
+        if prev_lta + interval > now:
             return False  # interval 아직 안 지났음
+        slot = prev_lta + ((now - prev_lta) // interval) * interval  # now 이하의 마지막 정시 슬롯(≥ prev+interval)
         qs = qs.filter(last_triggered_at=prev_lta)
-    if not qs.update(last_triggered_at=now):
+    if not qs.update(last_triggered_at=slot):
         return False  # 다른 sweep 가 먼저 트리거
-    schedule.last_triggered_at = now
+    schedule.last_triggered_at = slot
     return True
 
 
@@ -559,7 +576,7 @@ def sweep_schedule(schedule: RobustnessSchedule) -> None:
     if not _claim_trigger_turn(schedule):
         return
     _timeout_unfinished_runs(schedule)
-    _trigger_once(schedule)
+    _trigger_once(schedule, mark_triggered=False)
 
 
 # 전역 sweep 쿨다운 — 화면 폴링(HTMX 10초) 이 다중 탭/유저로 동시에 들어와도

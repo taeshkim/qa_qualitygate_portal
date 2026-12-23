@@ -13,7 +13,7 @@ import binascii
 
 from rest_framework import authentication, exceptions
 
-from .models import ApiKey
+from .models import MCP_KEY_NAME_PREFIX, ApiKey, McpConnection
 
 
 class ApiKeyAuthentication(authentication.BaseAuthentication):
@@ -43,6 +43,14 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
             raise exceptions.AuthenticationFailed("api_key_expired")
         if not key.user.is_active:
             raise exceptions.AuthenticationFailed("user_inactive")
+        # AI Connect(MCP) 키는 QPE Admin 전용 — 소유자가 강등됐으면(회수 전이라도) 즉시 거절한다.
+        # 이름 접두어로 먼저 걸러 일반 키는 추가 쿼리가 없다. 403 role_denied (PermissionDenied 는 DRF 가 그대로 전파).
+        if (
+            key.name.startswith(MCP_KEY_NAME_PREFIX)
+            and not key.user.is_admin
+            and McpConnection.objects.filter(api_key_id=key.pk).exists()
+        ):
+            raise exceptions.PermissionDenied("role_denied")
         key.touch_last_used()
         return (key.user, key)
 

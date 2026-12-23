@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 
 {% block title %}{{ run.tap_suite.name }} #{{ run.session_id }} - Quality Gate Portal{% endblock %}
 
@@ -20,7 +21,7 @@ hx-select 로 같은 id 요소만 추출 — 서버가 재평가한 run.is_activ
 {% endcomment %}
 <div id="tap-run-content"
      {% if run.is_active %}
-     hx-get="{% url 'suites:tap_run_detail' run.pk %}"
+     hx-get="{% url 'suites:tap_run_detail' run.pk %}{% if show %}?show={{ show }}{% endif %}"
      hx-trigger="every 10s"
      hx-select="#tap-run-content"
      hx-swap="outerHTML"
@@ -68,6 +69,17 @@ hx-select 로 같은 id 요소만 추출 — 서버가 재평가한 run.is_activ
             </div>
         </div>
     </div>
+
+    {# ── 장애 판정 — 실패 케이스 1건 = 판정 1건 (케이스 행의 버튼으로 확정) ── #}
+    {% if can_triage %}
+    <div class="card" style="margin-bottom:20px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <strong>장애 판정 (실패 케이스 {{ run.failed }}건)</strong>
+        <span class="status-badge no-icon status-fail">🔴 장애 {{ triage_failure }}</span>
+        <span class="status-badge no-icon status-na">⏭️ Skip {{ triage_skip }}</span>
+        <span class="status-badge {% if triage_pending %}status-fail{% else %}status-pass{% endif %}">미분류 {{ triage_pending }}</span>
+        <span class="text-muted" style="font-size:0.82rem">아래 케이스별 결과의 실패 행에서 건건이 판정합니다.</span>
+    </div>
+    {% endif %}
 
     <!-- Progress Bar (케이스 수 기준) -->
     <div class="card" style="margin-bottom:20px">
@@ -127,6 +139,13 @@ hx-select 로 같은 id 요소만 추출 — 서버가 재평가한 run.is_activ
 
     <div class="card">
         <h2 class="card-title">케이스별 결과</h2>
+        {% if show %}
+        <p style="margin:-4px 0 12px;font-size:0.88rem">
+            <span class="status-badge status-fail">필터</span>
+            <strong>{{ show_label }}</strong> {{ cases|length }}건만 표시 중 —
+            <a href="{% url 'suites:tap_run_detail' run.pk %}">전체 케이스 보기</a>
+        </p>
+        {% endif %}
         <div class="table-wrapper">
             <table class="table">
                 <thead>
@@ -136,19 +155,26 @@ hx-select 로 같은 id 요소만 추출 — 서버가 재평가한 run.is_activ
                         <th>Status</th>
                         <th>Duration</th>
                         <th>TestRail</th>
+                        {% if can_triage %}<th style="text-align:right">판정</th>{% endif %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for case in cases %}
-                    <tr>
+                    <tr id="case-{{ case.case_id }}">
                         <td>
                             <strong>{{ case.title|default:"-" }}</strong>
+                            {% if case.recur %}
+                            <div style="margin-top:4px">{% include "suites/_recur_badge.html" with recur=case.recur %}</div>
+                            {% include "suites/_recur_prev.html" with recur=case.recur as_details=True %}
+                            {% endif %}
                             {% if case.status == "failed" or case.status == "error" %}
                             {% if case.raw_output_tail %}
                             <details style="margin-top:6px">
-                                <summary class="text-muted" style="cursor:pointer;font-size:0.8rem">실패 로그 보기</summary>
+                                <summary class="text-muted" style="cursor:pointer;font-size:0.8rem">실패 로그 보기{% if case.tap_case_url %} <a href="{{ case.tap_case_url }}" target="_blank" rel="noopener" style="margin-left:10px" title="TAP 에서 이 Run 의 실패 케이스 상세 열기"><i class="fas fa-external-link-alt"></i> TAP 에서 확인하기</a>{% endif %}</summary>
                                 <pre style="background:#1e1e1e;color:#f08080;padding:12px;border-radius:6px;overflow-x:auto;max-height:300px;overflow-y:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;word-wrap:break-word;margin-top:6px">{{ case.raw_output_tail }}</pre>
                             </details>
+                            {% elif case.tap_case_url %}
+                            <div style="margin-top:6px;font-size:0.8rem"><a href="{{ case.tap_case_url }}" target="_blank" rel="noopener" title="TAP 에서 이 Run 의 실패 케이스 상세 열기"><i class="fas fa-external-link-alt"></i> TAP 에서 확인하기</a></div>
                             {% endif %}
                             {% endif %}
                         </td>
@@ -178,11 +204,51 @@ hx-select 로 같은 id 요소만 추출 — 서버가 재평가한 run.is_activ
                             <span class="text-muted">-</span>
                             {% endif %}
                         </td>
+                        {% if can_triage %}
+                        <td style="text-align:right;white-space:nowrap">
+                            {% if case.is_failed and case.case_id %}
+                            {% if case.triage %}
+                            {% if case.triage.verdict == "skip" %}<span class="status-badge no-icon status-na" title="자동화 판정 오류 의심 및 자동화 코드 이슈 추정 — 원인: {{ case.triage.reason|default:'-' }} / 조치사항: {{ case.triage.action|default:'조치 미기재' }}">⏭️ SKIP</span>
+                            <div style="max-width:260px;margin:2px 0;font-size:0.8125rem;line-height:1.4;text-align:left;white-space:normal;word-break:break-word">
+                                <div><strong>원인</strong> {% if case.triage.reason %}{{ case.triage.reason }}{% else %}<span class="text-muted">-</span>{% endif %}</div>
+                                <div><strong>조치</strong> {% if case.triage.action %}{{ case.triage.action }}{% else %}<span class="text-muted">조치 미기재</span>{% endif %}</div>
+                            </div>{% else %}<span class="status-badge no-icon status-fail" title="실제 장애로 판정 — 사유: {{ case.triage.reason|default:'사유 미기재' }}">🔴 장애</span>
+                            <div style="max-width:260px;margin:2px 0;font-size:0.8125rem;line-height:1.4;text-align:left;white-space:normal;word-break:break-word">
+                                <div><strong>사유</strong> {% if case.triage.reason %}{{ case.triage.reason }}{% else %}<span class="text-muted">사유 미기재</span>{% endif %}</div>
+                            </div>{% endif %}
+                            <span class="text-muted" style="font-size:0.75rem">{% if case.triage.triaged_by %}{{ case.triage.triaged_by.username }} · {% endif %}{{ case.triage.triaged_at|date:"m-d H:i" }}</span>
+                            {% else %}
+                            <span class="status-badge status-fail" title="미분류 — 판정 대기">미분류</span>
+                            {% endif %}
+                            {% if user.can_write %}
+                            <form action="{% url 'suites:tap_case_triage' run.pk case.case_id %}" method="post" style="display:inline"
+                                  data-skip-target="{{ case.title|default:'' }}" onsubmit="return qgFailureReason(this, event);">
+                                {% csrf_token %}
+                                <input type="hidden" name="verdict" value="failure">
+                                <input type="hidden" name="reason" value="">
+                                <input type="hidden" name="next" value="run_detail">
+                                <button type="submit" class="btn btn-sm btn-danger">🔴 장애</button>
+                            </form>
+                            <form action="{% url 'suites:tap_case_triage' run.pk case.case_id %}" method="post" style="display:inline"
+                                  data-skip-target="{{ case.title|default:'' }}" onsubmit="return qgSkipReason(this, event);">
+                                {% csrf_token %}
+                                <input type="hidden" name="verdict" value="skip">
+                                <input type="hidden" name="reason" value="">
+                                <input type="hidden" name="action" value="">
+                                <input type="hidden" name="next" value="run_detail">
+                                <button type="submit" class="btn btn-sm btn-secondary">⏭️ Skip</button>
+                            </form>
+                            {% endif %}
+                            {% endif %}
+                        </td>
+                        {% endif %}
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="5" class="text-center text-muted">
-                            {% if run.is_active %}
+                        <td colspan="{% if can_triage %}6{% else %}5{% endif %}" class="text-center text-muted">
+                            {% if show %}
+                            해당하는 케이스가 없습니다.
+                            {% elif run.is_active %}
                             아직 케이스별 결과가 없습니다. 실행이 끝나면 채워집니다.
                             {% else %}
                             케이스별 결과가 없습니다.
@@ -195,4 +261,8 @@ hx-select 로 같은 id 요소만 추출 — 서버가 재평가한 run.is_activ
         </div>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% if can_triage and user.can_write %}<script src="{% static 'js/skip_triage.js' %}?v=20261222a"></script>{% endif %}
 {% endblock %}

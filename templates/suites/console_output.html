@@ -22,16 +22,16 @@
             <span class="status-badge status-pass">SUCCESS</span>
             {% elif job_run.status == "failure" or job_run.status == "aborted" %}
                 {% if job_run.verdict == "skip" %}
-                <span class="status-badge status-na" title="Slack Triage — Skip 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">⏭️ SKIP</span>
+                <span class="status-badge no-icon status-na" title="Slack Triage — Skip 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">⏭️ SKIP</span>
                 {% elif job_run.verdict == "failure" %}
-                <span class="status-badge status-fail" title="Slack Triage — 실장애 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">🔴 FAILURE</span>
+                <span class="status-badge no-icon status-fail" title="Slack Triage — 실장애 분류{% if job_run.triaged_by %} · {{ job_run.triaged_by }}{% endif %}">🔴 FAILURE</span>
                 {% elif job_run.status == "aborted" %}
                 <span class="status-badge status-na">ABORTED</span>
                 {% else %}
                 <span class="status-badge status-fail" title="미분류">FAIL</span>
                 {% endif %}
             {% else %}
-            <span class="status-badge status-running">{{ job_run.status|upper }}</span>
+            <span class="status-badge no-icon status-running">{{ job_run.status|upper }}</span>
             {% endif %}
         </div>
         <div>

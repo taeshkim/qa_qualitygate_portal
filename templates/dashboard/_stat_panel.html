@@ -1,0 +1,165 @@
+{% comment %}대시보드 탭 패널 상단(메트릭 카드 + 추이/Suite 차트 + 품질지표 도넛) — API/UI 공용.
+with: kind("api"|"ui"), sfx(""|"-ui" — API 는 기존 DOM id 유지), m(케이스 단위 메트릭 dict — views._case_metrics),
+cmp(전기간 대비 증감 — views._compare_cards), top(영향 큰 Suite 상위 실패 — views._top_fail_suites),
+unit("스텝(케이스)"|"케이스" — 수치 단위 문구), alt(접근성 요약·도넛 행 — views._chart_alt),
+daily_rows/suite_rows(차트와 같은 일별·Suite 원본), dq/ds(도넛 2종 원본 {pass,fail|skip}).
+접근성: canvas 는 role="img"+aria-label, 각 차트 아래 «표로 보기»(<details>) 대체 표가 같은 데이터·같은 드릴다운 링크를 제공한다
+(표는 서버 렌더 — Chart.js CDN 실패·키보드·스크린리더에서도 항상 보인다).{% endcomment %}
+{% if kind == "ui" %}{% url 'suites:tap_run_list' as daily_url %}{% url 'suites:tap_run_list' as suite_url %}{% url 'suites:tap_run_list' as donut_url %}{% else %}{% url 'suites:run_list' as daily_url %}{% url 'suites:run_list' as suite_url %}{% url 'suites:job_run_list' as donut_url %}{% endif %}
+<!-- ── 메트릭 카드 (14일 {{ kind|upper }} 기준 — {% if kind == "ui" %}케이스{% else %}스텝(케이스){% endif %} 단위) ── -->
+<div class="metric-cards">
+    <div class="metric-card card-pass">
+        <i class="fas fa-check-circle mc-icon" aria-hidden="true"></i>
+        <div class="metric-label">14d Pass Rate</div>
+        <div class="metric-value">{{ m.pass_rate|default:0 }}%</div>
+        <div class="metric-sub">{{ m.passed_cases|default:0 }} passed / {{ m.judged_cases|default:0 }} cases</div>
+        <div class="metric-sub metric-basis" title="Pass Rate = Pass ÷ (Pass + 장애). Skip 판정은 분모에서 제외합니다.">Pass ÷ (Pass + 장애) · Skip 제외</div>
+        {% if cmp.pass_rate %}<div class="metric-sub metric-cmp cmp-{{ cmp.pass_rate.tone }}" title="직전 {{ window_days }}일과 비교"><span class="cmp-lead">전기간 대비</span> {{ cmp.pass_rate.text }}</div>{% else %}<div class="metric-sub metric-cmp cmp-none">전기간 대비: 비교 데이터 없음</div>{% endif %}
+    </div>
+    {# Cases / Failures / Running 카드는 클릭하면 해당 Run 목록으로 이동 #}
+    <a class="metric-card card-total metric-link"
+       href="{% if kind == 'ui' %}{% url 'suites:tap_run_list' %}{% else %}{% url 'suites:run_list' %}{% endif %}"
+       title="{% if kind == 'ui' %}완료된 TAP Run 목록{% else %}Suite Run 목록{% endif %} 보기 — {{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">
+        <i class="fas fa-play-circle mc-icon" aria-hidden="true"></i>
+        <div class="metric-label">14d Cases</div>
+        <div class="metric-value">{{ m.total_cases|default:0 }}</div>
+        <div class="metric-sub">오늘 {{ m.today_cases|default:0 }}건{% if m.running_count %} <span class="basis-running" title="현재 실행 중인 Run {{ m.running_count }}건은 완료되면 집계에 반영됩니다."><i class="fas fa-hourglass-half" aria-hidden="true"></i> 진행 중 {{ m.running_count }}건은 완료 후 반영</span>{% endif %}{% if m.skip_cases %} · Skip {{ m.skip_cases }}{% endif %} · Run 목록 &rarr;</div>
+        {% if cmp.cases %}<div class="metric-sub metric-cmp cmp-{{ cmp.cases.tone }}" title="직전 {{ window_days }}일과 비교"><span class="cmp-lead">전기간 대비</span> {{ cmp.cases.text }}</div>{% else %}<div class="metric-sub metric-cmp cmp-none">전기간 대비: 비교 데이터 없음</div>{% endif %}
+    </a>
+    <a class="metric-card card-fail metric-link"
+       href="{% if kind == 'ui' %}{% url 'suites:tap_run_list' %}?result=failure{% else %}{% url 'suites:job_run_list' %}?result=failure{% endif %}"
+       title="장애가 있는 {% if kind == 'ui' %}Run{% else %}Job{% endif %} 목록 보기 · {{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">
+        <i class="fas fa-times-circle mc-icon" aria-hidden="true"></i>
+        <div class="metric-label">14d Failures</div>
+        <div class="metric-value">{{ m.failed_cases|default:0 }}</div>
+        <div class="metric-sub">out of {{ m.judged_cases|default:0 }} cases · 장애 목록 &rarr;</div>
+        {% if cmp.failures %}<div class="metric-sub metric-cmp cmp-{{ cmp.failures.tone }}" title="직전 {{ window_days }}일과 비교"><span class="cmp-lead">전기간 대비</span> {{ cmp.failures.text }}</div>{% else %}<div class="metric-sub metric-cmp cmp-none">전기간 대비: 비교 데이터 없음</div>{% endif %}
+    </a>
+    <a class="metric-card card-run metric-link"
+       href="{% if kind == 'ui' %}{% url 'suites:tap_run_list' %}{% else %}{% url 'suites:run_list' %}{% endif %}?status=running"
+       title="현재 실행 중인 {% if kind == 'ui' %}TAP Run{% else %}Suite Run{% endif %} 목록 보기">
+        <i class="fas fa-spinner mc-icon" aria-hidden="true"></i>
+        <div class="metric-label">Running Now</div>
+        <div class="metric-value">{{ m.running_count|default:0 }}</div>
+        <div class="metric-sub">현재 실행 중 ({% if kind == "ui" %}Run{% else %}Suite Run{% endif %}) &rarr;</div>
+    </a>
+</div>
+
+<!-- ── 집계 기준 안내 (표기 전용 — 수치·산식 불변) ── -->
+<ul class="basis-note" aria-label="집계 기준">
+    <li><i class="far fa-clock" aria-hidden="true"></i> 조회 시각 <strong>{{ basis_at|date:"Y-m-d H:i" }} {{ basis_at|date:"T" }}</strong> <span class="basis-dim">(화면을 열 때 직접 집계)</span></li>
+    <li><i class="far fa-calendar-alt" aria-hidden="true"></i> 최근 {{ window_days }}일(롤링) · 완료된 Run 만 집계 · 진행 중 Run 은 Running Now 에 별도</li>
+    <li><i class="fas fa-percent" aria-hidden="true"></i> Pass Rate = Pass ÷ (Pass + 장애), Skip 제외 · {% if kind == "ui" %}케이스{% else %}스텝(케이스){% endif %} 단위 · 증감은 직전 {{ window_days }}일 대비</li>
+    <li class="basis-unit"><i class="fas fa-link" aria-hidden="true"></i> 카드·차트 수치는 <strong>{{ unit }} 단위</strong>이고 링크가 여는 목록은 <strong>Run 단위</strong>라 건수가 다를 수 있습니다 · 목록은 최대 100건(UI·Job 목록 200건)까지 표시</li>
+</ul>
+
+<!-- ── 차트 1행: 일별 추이 + Suite Pass Rate (2열) ── -->
+<div class="chart-grid">
+    <div class="chart-card">
+        <h3><span class="chart-ic"><i class="fas fa-chart-bar"></i></span>일별 실행 추이 (14일 · {% if kind == "ui" %}케이스{% else %}스텝(케이스){% endif %} 단위)</h3>
+        <div class="chart-wrap">
+            <canvas id="chart-daily-bar{{ sfx }}" role="img" aria-label="일별 실행 추이 ({{ unit }} 단위) — 최근 {{ alt.days }}일({{ alt.first }}~{{ alt.last }}) Pass {{ alt.pass }}건, Fail {{ alt.fail }}건{% if alt.peak %}. 실패가 가장 많은 날은 {{ alt.peak.label }}({{ alt.peak.fail }}건){% endif %}. 같은 데이터는 아래 «표로 보기» 에서 확인할 수 있습니다."></canvas>
+        </div>
+        <details class="alt-data">
+            <summary>표로 보기 <span class="alt-sub">— 일별 실행 추이</span></summary>
+            <div class="alt-scroll">
+            <table class="alt-table">
+                <caption>일별 실행 추이 — 최근 {{ alt.days }}일, {{ unit }} 단위. Pass·Fail 수를 누르면 해당 날짜의 Run 목록(Run 단위)으로 이동합니다.</caption>
+                <thead><tr><th scope="col">날짜</th><th scope="col" class="num">Pass</th><th scope="col" class="num">Fail</th></tr></thead>
+                <tbody>
+                {% for d in daily_rows %}
+                    <tr>
+                        <th scope="row">{{ d.label }}</th>
+                        <td class="num"><a href="{{ daily_url }}?result={% if kind == 'ui' %}success{% else %}pass{% endif %}&amp;date={{ d.date }}" title="{{ d.label }} Pass 목록 · {{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">{{ d.pass }}</a></td>
+                        <td class="num"><a href="{{ daily_url }}?result={% if kind == 'ui' %}failure{% else %}fail{% endif %}&amp;date={{ d.date }}" title="{{ d.label }} Fail 목록 · {{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">{{ d.fail }}</a></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="3"><p class="empty-state"><span class="empty-state-title">데이터가 없습니다.</span></p></td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </details>
+    </div>
+    <div class="chart-card">
+        <h3><span class="chart-ic"><i class="fas fa-list-ol"></i></span>Suite 별 Pass Rate (14일 · {% if kind == "ui" %}케이스{% else %}스텝(케이스){% endif %} 단위)</h3>
+        <div class="chart-wrap">
+            <canvas id="chart-suite-hbar{{ sfx }}" role="img" aria-label="Suite 별 Pass Rate ({{ unit }} 단위) — {% if alt.suites_n %}케이스 수 상위 {{ alt.suites_n }}개 Suite{% if alt.low %}, Pass Rate 가 가장 낮은 Suite 는 {{ alt.low.name }} {{ alt.low.pass_rate }}%{% endif %}. 같은 데이터는 아래 «표로 보기» 에서 확인할 수 있습니다.{% else %}데이터 없음{% endif %}"></canvas>
+        </div>
+        <details class="alt-data">
+            <summary>표로 보기 <span class="alt-sub">— Suite 별 Pass Rate</span></summary>
+            {% if suite_rows %}
+            <div class="alt-scroll">
+            <table class="alt-table">
+                <caption>Suite 별 Pass Rate — 최근 {{ window_days }}일, {{ unit }} 수 상위 {{ alt.suites_n }}개. Suite 이름을 누르면 그 Suite 의 Run 목록(Run 단위)으로 이동합니다.</caption>
+                <thead><tr><th scope="col">Suite</th><th scope="col" class="num">Pass Rate</th><th scope="col" class="num">{{ unit }} 수</th></tr></thead>
+                <tbody>
+                {% for s in suite_rows %}
+                    <tr>
+                        <th scope="row"><a href="{{ suite_url }}?suite={{ s.suite_id }}" title="{{ s.name }} Run 목록 · {{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">{{ s.name }}</a></th>
+                        <td class="num">{{ s.pass_rate }}%</td>
+                        <td class="num">{{ s.total }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p class="empty-state"><span class="empty-state-title">데이터가 없습니다.</span></p>
+            {% endif %}
+        </details>
+    </div>
+</div>
+
+<!-- ── 영향 큰 Suite (14일 실패 케이스 상위 5) — Suite 차트(케이스 수 상위 10)와 별도 ── -->
+<div class="chart-card topfail-card">
+    <h3><span class="chart-ic"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i></span>영향 큰 Suite · 실패 상위 {{ top|length }} ({{ window_days }}일 · {% if kind == "ui" %}케이스{% else %}스텝(케이스){% endif %} 단위)</h3>
+    {% if top %}
+    <div class="topfail-scroll">
+    <table class="topfail-table">
+        <caption class="sr-only">{{ window_days }}일 기준 실패 {% if kind == "ui" %}케이스{% else %}스텝(케이스){% endif %} 수 상위 Suite — 순위, Suite 이름, 실패 건수, Pass Rate, 직전 {{ window_days }}일 대비 실패 증감</caption>
+        <thead>
+            <tr>
+                <th scope="col">순위</th>
+                <th scope="col">Suite</th>
+                <th scope="col" class="num">실패</th>
+                <th scope="col" class="num">Pass Rate</th>
+                <th scope="col">전기간 대비 실패</th>
+                <th scope="col"><span class="sr-only">상세 링크</span></th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in top %}
+            <tr>
+                <th scope="row" class="rank">{{ r.rank }}위</th>
+                <td class="tf-name">{{ r.name }}</td>
+                <td class="num"><strong>{{ r.fail }}</strong>건</td>
+                <td class="num">{{ r.pass_rate }}%</td>
+                <td>{% if r.delta %}<span class="cmp-{{ r.delta.tone }}">{{ r.delta.text }}</span>{% else %}<span class="cmp-none">비교 데이터 없음</span>{% endif %}</td>
+                <td><a class="tf-link" href="{% if kind == 'ui' %}{% url 'suites:tap_run_list' %}?suite={{ r.suite_id }}&amp;result=failure{% else %}{% url 'suites:run_list' %}?suite={{ r.suite_id }}&amp;result=fail{% endif %}" aria-label="{{ r.name }} 실패 {% if kind == 'ui' %}Run{% else %}Suite Run{% endif %} 목록 보기 ({{ unit }} 단위 수치 — 이동하는 목록은 Run 단위)" title="{{ unit }} 단위 수치 — 이동하는 목록은 Run 단위입니다">목록 &rarr;</a></td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p class="topfail-empty"><i class="fas fa-circle-check" aria-hidden="true"></i> 최근 {{ window_days }}일 실패 없음</p>
+    {% endif %}
+</div>
+
+<!-- ── 차트 2행: 품질지표 도넛 ── -->
+<div class="dist-group-head">
+    {% if kind == "ui" %}
+    <span class="dg-badge dg-ui">UI</span>
+    <span class="dg-title">UI 테스트 품질지표 (14일)</span>
+    <span class="dg-sub">TAP · 케이스 단위 집계</span>
+    {% else %}
+    <span class="dg-badge dg-api">API</span>
+    <span class="dg-title">API 테스트 품질지표 (14일)</span>
+    <span class="dg-sub">Jenkins · 실패 스텝 단위 집계</span>
+    {% endif %}
+</div>
+<div class="chart-grid-2col">
+    {% include "dashboard/_donut_card.html" with icon="fa-heart-pulse" title="서비스 품질 지표" key="quality" d=alt.dq second_param="failure" %}
+    {% include "dashboard/_donut_card.html" with icon="fa-robot" title="퀄리티게이트 품질 지표" key="skip" d=alt.ds second_param="skip" %}
+</div>

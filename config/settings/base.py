@@ -9,6 +9,9 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
+# Contact(개선·의견 접수) 첨부 저장 폴더 — 요청 시점에 settings 를 읽는다(테스트는 override_settings 로 임시 폴더 지정). git 제외.
+CONTACT_UPLOAD_DIR = BASE_DIR / "contact_uploads"
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "insecure-dev-key-change-me")
 
 DEBUG = os.getenv("DJANGO_DEBUG", "False").lower() in ("true", "1", "yes")
@@ -66,6 +69,7 @@ INSTALLED_APPS = [
     "apps.notifications",
     "apps.visualization",
     "apps.syncops",
+    "apps.contact",
 ]
 
 MIDDLEWARE = [
@@ -100,6 +104,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.accounts.context_processors.portal_settings",
+                "apps.contact.context_processors.contact_counts",
             ],
         },
     },
@@ -345,6 +350,13 @@ LOCAL_LOGIN_ACTIVE = LOCAL_LOGIN_ENABLED or not (OIDC_PROVIDERS or GATEWAY_ENTRY
 # 미들웨어가 요청 시점에 읽는다(테스트의 override_settings 반영).
 TRUSTED_PROXY_CIDRS = [c.strip() for c in os.getenv("TRUSTED_PROXY_CIDRS", "172.20.0.222/32").split(",") if c.strip()]
 
+# QS(통합 스킬) 전용 서버 간 권한 조회 API (`GET /ci-api/integration/mcp-access`)의 허용 출발지 CIDR. 기본 루프백(코드 기본값 — 설정 불필요).
+# TCP 상대(REMOTE_ADDR)만 본다(X-Forwarded-For 무시). QS 서버가 다른 호스트일 때만 `.env` 의 QS_MCP_ACCESS_CIDRS 로 덮어쓴다.
+# 자격은 설정이 아니라 DB 의 API Key(스코프 `qs:mcp-access`)다 — Admin → API Keys 에서 발급·회수. 요청 시점에 읽는다.
+QS_MCP_ACCESS_CIDRS = [
+    c.strip() for c in os.getenv("QS_MCP_ACCESS_CIDRS", "127.0.0.1/32,::1/128").split(",") if c.strip()
+]
+
 # 게이트웨이 뒤에서 로그아웃할 때 이동할 게이트웨이 로그아웃 URL(게이트웨이·Keycloak 세션도 함께 종료). 비우면 앱 로그인 화면.
 GATEWAY_LOGOUT_URL = os.getenv("GATEWAY_LOGOUT_URL", "https://qw.jkintra.net/_qw/logout").strip()
 
@@ -353,3 +365,6 @@ GATEWAY_LOGOUT_URL = os.getenv("GATEWAY_LOGOUT_URL", "https://qw.jkintra.net/_qw
 # 실패 Job 만 포함한다. 기능 도입 이전의 과거 대량 미분류(수천 건)를 판정 대상에서
 # 제외하기 위한 컷오프 — env 로 덮어쓸 수 있다(ISO8601, tz 포함 권장).
 UNTRIAGED_QUEUE_SINCE = os.getenv("UNTRIAGED_QUEUE_SINCE", "2026-07-08T05:58:00+00:00")
+# UI(TAP) 판정 큐 컷오프 — 기능 도입 이전 UI 실패 ~2.4k건이 큐에 쌓이는 것을 방지한다
+# (API 쪽 UNTRIAGED_QUEUE_SINCE 와 동일 취지). env 로 덮어쓸 수 있다.
+UNTRIAGED_QUEUE_SINCE_UI = os.getenv("UNTRIAGED_QUEUE_SINCE_UI", "2026-12-14T00:00:00+09:00")

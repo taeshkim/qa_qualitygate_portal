@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}개선·의견 #{{ item.id }} - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}{% include "contact/_styles.html" %}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>개선·의견 #{{ item.id }}</h1>
+    <div class="ct-actions">
+        {% if is_admin %}
+        <a href="{% url 'contact:admin_detail' item.pk %}" class="btn btn-secondary"><i class="fas fa-user-cog"></i> 처리 화면</a>
+        {% endif %}
+        <a href="{% url 'contact:index' %}" class="btn btn-secondary"><i class="fas fa-list-ul"></i> 목록</a>
+    </div>
+</div>
+
+<div class="card">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        {% include "contact/_status_badge.html" %}
+        <span class="text-muted" style="font-size:0.85rem">{{ item.get_category_display }}</span>
+        {% if item.is_edited %}<span class="ct-edited" style="margin-left:0" title="{{ item.edited_at|date:'Y-m-d H:i' }}">수정됨</span>{% endif %}
+    </div>
+    <h2 style="margin:10px 0 0;font-size:1.25rem;color:var(--gray-800);word-break:break-word">{{ item.title }}</h2>
+    <div class="ct-meta">
+        <span>작성자 <strong>{{ item.author_name }}</strong></span>
+        <span>접수 <strong>{{ item.created_at|date:"Y-m-d H:i" }}</strong></span>
+        {% if item.is_edited %}<span>수정 <strong>{{ item.edited_at|date:"Y-m-d H:i" }}</strong></span>{% endif %}
+        {% if item.handled_at %}<span>처리 <strong>{{ item.handled_at|date:"Y-m-d H:i" }}</strong></span>{% endif %}
+    </div>
+
+    <div class="ct-body">{{ item.body|linebreaksbr }}</div>
+
+    <div class="ct-section-title" style="margin-top:20px"><i class="fas fa-paperclip"></i> 첨부</div>
+    {% include "contact/_attachments.html" %}
+
+    {% if is_author or is_admin %}
+    <div class="ct-actions" style="margin-top:20px;padding-top:14px;border-top:1px solid var(--border)">
+        {% if is_author %}
+        <button type="button" class="btn btn-secondary" onclick="var d=document.getElementById('ct-edit-box');d.open=!d.open;if(d.open){d.scrollIntoView({behavior:'smooth',block:'nearest'})}"><i class="fas fa-edit"></i> 수정</button>
+        {% endif %}
+        <form method="post" action="{% url 'contact:delete' item.pk %}" style="display:inline"
+              onsubmit="return confirm('이 개선·의견 #{{ item.id }} 을(를) 삭제할까요? 삭제하면 되돌릴 수 없습니다.');">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-danger" {% if not can_delete %}disabled title="처리가 시작된 글은 지울 수 없습니다."{% endif %}><i class="fas fa-trash"></i> 삭제</button>
+        </form>
+    </div>
+    {% if not can_delete %}
+    <p class="ct-hint" style="margin-top:8px">처리가 시작된 글은 지울 수 없습니다. 고치실 내용은 [수정]이나 코멘트로 남겨 주세요.</p>
+    {% endif %}
+    {% endif %}
+</div>
+
+{% if is_author %}
+<details id="ct-edit-box" class="card" style="padding:0">
+    <summary style="cursor:pointer;padding:14px 20px;font-weight:600;color:var(--gray-700)"><i class="fas fa-edit"></i> 내용 수정</summary>
+    <form method="post" action="{% url 'contact:edit' item.pk %}" enctype="multipart/form-data"
+          data-cf data-max-files="{{ max_files|default:5 }}" data-max-mb="{{ max_file_mb|default:10 }}" autocomplete="off"
+          style="padding:0 20px 20px">
+        {% csrf_token %}
+        <p class="ct-hint" style="margin:0 0 14px">고치면 글에 「수정됨」 표시가 붙습니다. 처리 상태와 관계없이 고칠 수 있습니다.</p>
+
+        <div class="form-group">
+            <label for="ct-e-category">분류 <span class="ct-req">*</span></label>
+            <select id="ct-e-category" name="category" class="form-input" required data-cf-required>
+                {% for code, label in categories %}
+                <option value="{{ code }}" {% if item.category == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="ct-e-title">제목 <span class="ct-req">*</span></label>
+            <input id="ct-e-title" type="text" name="title" class="form-input" maxlength="200" required data-cf-required value="{{ item.title }}">
+        </div>
+        <div class="form-group">
+            <label for="ct-e-body">내용 <span class="ct-req">*</span></label>
+            <textarea id="ct-e-body" name="body" class="form-input" rows="8" maxlength="100000" required data-cf-required>{{ item.body }}</textarea>
+        </div>
+
+        <div class="form-group">
+            <label>첨부</label>
+            {% if attachments %}
+            <ul class="ct-existing">
+                {% for a in attachments %}
+                <li><label><input type="checkbox" name="remove_attachment" value="{{ a.id }}"> <span>{{ a.original_name }} ({{ a.size|filesizeformat }}) — 체크하면 삭제</span></label></li>
+                {% endfor %}
+            </ul>
+            {% endif %}
+            {% include "contact/_file_picker.html" %}
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" data-cf-submit><i class="fas fa-save"></i> 수정 저장</button>
+        </div>
+    </form>
+</details>
+{% endif %}
+
+<div class="card">
+    <h2 class="card-title"><i class="fas fa-comments"></i> 코멘트</h2>
+    {% include "contact/_thread.html" with show_names=False %}
+    {% if is_author or is_admin %}
+    <form method="post" action="{% url 'contact:comment' item.pk %}">
+        {% csrf_token %}
+        <div class="form-group" style="margin-bottom:10px">
+            <label for="ct-comment">코멘트 남기기</label>
+            <textarea id="ct-comment" name="body" class="form-input" rows="3" maxlength="100000" required placeholder="추가로 전하실 내용을 적어 주세요."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary"><i class="fas fa-reply"></i> 코멘트 등록</button>
+    </form>
+    {% endif %}
+</div>
+
+<div class="card">
+    <h2 class="card-title"><i class="fas fa-history"></i> 처리 이력</h2>
+    {% include "contact/_history.html" with show_names=False %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/contact_form.js' %}?v=20261216a"></script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{# 판정 큐 UI(TAP) 행의 장애/Skip 폼 — 컨텍스트: c(케이스 item), brand, pg #}
+<form action="{% url 'suites:tap_case_triage' c.run.pk c.case_id %}" method="post" style="display:inline"
+      data-skip-target="{{ c.title }}" onsubmit="return qgFailureReason(this, event);">
+    {% csrf_token %}
+    <input type="hidden" name="brand" value="{{ brand }}">
+    <input type="hidden" name="page" value="{{ pg.page }}">
+    <input type="hidden" name="verdict" value="failure">
+    <input type="hidden" name="reason" value="">
+    <button type="submit" class="btn btn-sm btn-danger">🔴 장애</button>
+</form>
+<form action="{% url 'suites:tap_case_triage' c.run.pk c.case_id %}" method="post" style="display:inline"
+      data-skip-target="{{ c.title }}" onsubmit="return qgSkipReason(this, event);">
+    {% csrf_token %}
+    <input type="hidden" name="brand" value="{{ brand }}">
+    <input type="hidden" name="page" value="{{ pg.page }}">
+    <input type="hidden" name="verdict" value="skip">
+    <input type="hidden" name="reason" value="">
+    <input type="hidden" name="action" value="">
+    <button type="submit" class="btn btn-sm btn-secondary">⏭️ Skip</button>
+</form>

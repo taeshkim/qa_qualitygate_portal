@@ -64,7 +64,7 @@
 | 인증 | **API Key 로만**. 쿠키·SSO 헤더(`X-Auth-*`)는 전부 무시(세션으로 로그인된 브라우저에서 호출해도 키가 없으면 401) |
 | Bearer | `Authorization: Bearer qgp_<prefix>_<secret>` |
 | Basic | 비밀번호 자리에 키: `curl -u x:$QGP_KEY …` (Jenkins "Username with password" 자격증명 등). 사용자명은 무시. 아이디/비밀번호 Basic 은 거부(401) |
-| 제공 범위 | health · me · meta · Quality Gate Run · Run 제어 · Test Suite Run (§4). **문서(schema/docs/redoc)·DB 내보내기(§4.5)는 없음**(404) — 문서는 브라우저 `/qg/api/v2/docs/` 사용 |
+| 제공 범위 | health · me · meta · Quality Gate Run · Run 제어 · Test Suite Run (§4) · 담당자 관리(§4.6) · MCP 설치(§4.7). **문서(schema/docs/redoc)·DB 내보내기(§4.5)는 없음**(404) — 문서는 브라우저 `/qg/api/v2/docs/` 사용 |
 | Swagger 표기 | Swagger UI/ReDoc 에 보이는 **엔드포인트 경로·설명·예시가 모두 `/ci-api/` 기준**이고 **Try it out 도 `/qg/ci-api/…` 로 호출**된다(문서 페이지 자체만 브라우저용 `/qg/api/v2/docs/`). Authorize 에 키를 넣으면 우상단 배지가 `/ci-api/me/` 로 키를 검증해 ✅/❌ 로 알려준다 |
 | 응답 링크 | `self_url`·`console_urls` 등도 `/qg/ci-api/…` 로 나온다(그대로 따라가도 게이트웨이 예외 경로 안) |
 
@@ -315,6 +315,52 @@ curl -s -X POST "https://qw.jkintra.net/qg/ci-api/owners/" \
 | 403 | `scope_required` / `role_denied` | `owners:manage` 미명시(`*` 포함) / 소유자가 admin 아님 |
 | 404 | `not_found` | 없는 id |
 | 409 | `already_exists` | 같은 `(method, endpoint)` 가 이미 있음 |
+
+### 4.7 AI Connect (MCP) (설치용 엔드포인트, QPE Admin 전용, 문서 비노출)
+
+포털 **'AI Connect (MCP)'** 화면(`/accounts/mcp/`)이 쓰는 엔드포인트. **QPE Admin(`qpe_admin`/superuser) 만** 자기 PC 의 AI 도구(Claude Code · Claude Desktop · Cursor · Codex)에서 자연어로 QG 를 조회·실행하게 하는 **QG MCP 서버**를 설치한다. 일반 API 호출자는 쓸 일이 없고(Swagger 에도 안 보임), 설치 흐름을 이해하거나 키·토큰 문제를 진단할 때 참고한다. 경로는 `/ci-api/mcp/…`(= `/api/v2/mcp/…`). **2026-11-03 부터 QPE Admin 전용** — 비-admin 은 포털 메뉴·페이지 접근, 설치 토큰 요청, `mcp/report/` 모두 403 `role_denied` 이다.
+
+**일회용 토큰 흐름**
+1. 포털에서 [켜기] → [설치 명령 만들기] — **1회용 설치 토큰**(유효 **30분**, 서버에는 SHA-256 해시만 저장)이 박힌 명령 1줄이 한 번만 표시된다.
+2. 사용자 PC 에서 명령 실행 — macOS/Linux `curl -fsSL "https://qw.jkintra.net/qg/ci-api/mcp/setup/<토큰>.sh" | bash`, Windows PowerShell `irm "https://qw.jkintra.net/qg/ci-api/mcp/setup/<토큰>.ps1" | iex`.
+3. 서버가 토큰을 **소비**(재사용 불가)하면서 그 사용자 소유의 **새 API 키**를 발급해 설치 스크립트에 박아 응답한다. 스크립트가 `uv` 로 MCP 서버(`~/.qg-mcp/qg_mcp.py`)를 설치하고 AI 도구 설정에 `qg` 서버를 등록한 뒤 `mcp/report/` 로 진행 단계를 보고한다.
+4. MCP 서버는 이 키로 `/ci-api/` 를 호출한다 — **키 스코프에 있는 툴만 노출**한다.
+
+| 메서드 | 경로 | 인증 | 설명 |
+|---|---|---|---|
+| GET | `/ci-api/mcp/setup/<토큰>.sh` | 없음(토큰이 곧 자격) | macOS/Linux 설치 스크립트. 토큰 소비 + MCP 키 발급 후 치환해 `text/plain` 응답. IP 기준 30/min. **GET 만 허용** — HEAD/OPTIONS 는 405 이고 토큰·키를 소비하지 않는다 |
+| GET | `/ci-api/mcp/setup/<토큰>.ps1` | 없음(토큰이 곧 자격) | Windows PowerShell 설치 스크립트. 동일 |
+| GET | `/ci-api/mcp/server.py` | 없음 | MCP 서버 스크립트(`qg_mcp.py`, 비밀 없음). IP 기준 30/min |
+| POST | `/ci-api/mcp/report/` | MCP 키(Bearer) | 설치 단계 보고. body `{"stage":"registered"/"verified","clients":["claude-code",…],"os":"…","mcp_version":"…"}` → 200 `{"ok":true,"stage":…,"user":…,"role":…,"scopes":[…]}`. `stage=registered` 응답에는 `registered`(반영 여부)가 추가되며, `clients` 가 비었거나 허용 목록(`claude-code`·`claude-desktop`·`cursor`·`codex`) 밖이면 `registered:false` 로 등록 완료를 기록하지 않는다(PC 에 지원 AI 도구가 없으면 MCP 서버 스크립트는 `registered`/`verified` 보고를 모두 생략). MCP 설치로 발급된 키가 아니면 400 `not_mcp_key`, 키 소유자가 비-admin 이면 403 `role_denied` |
+
+설치 엔드포인트의 실패는 스크립트 대신 **HTTP 상태코드 + 한 줄 `text/plain`**(`<code>: <메시지>`)이라 `curl -f` 가 실패 처리된다.
+
+| HTTP | code | 의미 / 조치 |
+|---|---|---|
+| 404 | `token_invalid` | 없는 토큰(오타·잘림) — 명령 전체를 복사했는지 확인 |
+| 410 | `token_used` | 이미 사용된 토큰 — **명령은 1회용**, 포털에서 새로 만든다 |
+| 410 | `token_expired` | 30분 경과 — 포털에서 새로 만든다 |
+| 403 | `mcp_disabled` | 포털 MCP 스위치가 꺼져 있거나 비활성 사용자 |
+| 403 | `role_denied` | 토큰 소유자가 QPE Admin 이 아님(미가입·강등 포함) — **토큰은 소비되지 않으며** 비-admin 은 재설치할 수 없다 |
+| 405 | (method not allowed) | GET 이 아닌 메서드(HEAD/OPTIONS 등) — 토큰 미소비 |
+| 503 | `setup_unavailable` | 서버에 설치 스크립트 템플릿이 없거나 서버 주소(`CI_API_BASE`) 설정이 잘못됨 — **토큰 소비 전에 반환하므로 토큰 보존**(서버 조치 후 같은 명령 재시도) |
+| 409 | `setup_conflict` | 키 발급 중 이름 충돌(동시 설치 등) — 트랜잭션 롤백으로 **토큰 미소비**, 잠시 후 같은 명령 재시도 |
+| 500 | `setup_unavailable` | 스크립트 치환 실패 — 발급된 키는 즉시 회수됨 |
+| 429 | (throttle) | 분당 30회 초과 |
+
+**키 이름 규칙**: 설치로 발급되는 키 이름은 **`MCP · <username>`**(예: 사용자명이 `alice` 면 `MCP · alice`), 소유자 = 그 사용자, 만료 90일. **사용자당 활성 MCP 키는 1개** — 다른 PC 에서 새 명령을 실행하면 이전 `MCP · <username>` 키는 회수된다(이전 PC 의 MCP 는 401). 새 명령을 만들기만 하고 PC 에서 실행하지 않으면 기존 키는 그대로 유효하다(키 교체는 토큰 소비 시점). 포털 스위치를 끄면 현재 MCP 키가 즉시 회수된다. 키 이름은 80자로 절단된다. 켜기/끄기·설치 명령 생성은 Activity Log(`mcp=enabled|disabled|setup_token_created ttl=30m`)에 남는다. 키는 `/accounts/api-keys/` 목록에서도 보이며 거기서 회수할 수도 있다. 평문 키는 설치 스크립트 응답 1회 외에 저장·표시되지 않는다.
+
+**부여 스코프 → 노출 툴** (QPE Admin 전용. `export:read` 와 `*` 는 부여하지 않는다)
+
+| 대상 | 부여 스코프 | 툴 |
+|---|---|---|
+| QPE Admin (`qpe_admin`/superuser) | `meta:read` · `runs:read` · `runs:trigger` · `runs:control` · `owners:manage` | **24개** — 메타 `qg_whoami` · `qg_list_folders` · `qg_list_gates` · `qg_get_gate` · `qg_get_gate_params` · `qg_list_suites` · `qg_get_suite` / Run 조회 `qg_list_gate_runs` · `qg_get_run` · `qg_get_run_status` · `qg_get_run_console` · `qg_get_suite_run` · `qg_get_suite_run_status` · `qg_get_job_run_console` / 실행 `qg_trigger_gate_run` · `qg_trigger_suite_run` / 제어 `qg_cancel_run` · `qg_rerun_gate` · `qg_control_run` · `qg_cancel_suite_run` / 담당자 관리 `qg_list_owners` · `qg_create_owner` · `qg_update_owner` · `qg_delete_owner` |
+| 그 외 모든 롤 | 없음(`[]`) | 사용 불가 |
+
+- 배포/운영에 영향을 주는 액션(`qg_control_run` 의 `deploy`·`prod-deploy`·`rerun-prod`, `qg_delete_owner`)은 `confirm=true` 를 요구한다. 서버의 롤 검사(`role_denied`)는 MCP 에서도 그대로 적용된다.
+- 이미 발급된 키의 스코프는 갱신되지 않는다 — 스코프 정책이 바뀌면 새 설치 명령을 만들어 키를 다시 발급받는다.
+- **강등 시 차단**: 키 소유자가 admin 이 아니게 되면 MCP 키(이름 `MCP · ` 시작 + MCP 연결에 묶인 키)는 포털이 자동 회수하며(`manage.py revoke_mcp_non_admin` 으로 일괄 회수도 가능), 회수 전이라도 `/ci-api/`·`/api/v2/` 의 모든 호출이 인증 단계에서 **403 `role_denied`** 가 된다. 일반 API Key 는 영향 없다.
+- 이 경로가 동작하려면 게이트웨이의 `/ci-api/` 로그인 예외(§2.1)가 필요하다. 설치 토큰은 URL 경로에 들어가므로 nginx/gunicorn 접근 로그와 Django 4xx 경고 로그에 남을 수 있다(1회용·30분 TTL; 운영 nginx 의 `/ci-api/mcp/setup/` location 은 로그 경로 마스킹 권장).
 
 ## 5. 응답 스키마 (요약)
 
@@ -760,6 +806,8 @@ if result["phase"] != "succeeded":
 
 ## 11. 변경 이력
 
+- **2026-11-03** — **AI Connect (MCP) 를 QPE Admin 전용으로 제한**(§4.7): 사이드바·페이지·설치 URL·`mcp/report/` 모두 admin(`qpe_admin`/superuser) 전용 — 비-admin 은 설치 토큰 요청·report 403 `role_denied`(토큰 미소비). MCP 키 스코프는 admin 5개(`meta:read`·`runs:read`·`runs:trigger`·`runs:control`·`owners:manage`, 툴 24개)만이고 비-admin 은 `[]` — 이전의 Viewer/일반/Admin 롤별 표는 폐지. 소유자가 비-admin 인 MCP 키는 `/ci-api/`·`/api/v2/` 인증에서 403 `role_denied`, 강등 시 자동 회수, 기존 비-admin 연결은 마이그레이션 `0003`·`manage.py revoke_mcp_non_admin` 으로 일괄 회수.
+- **2026-11-02** — **AI Connect (MCP)** 추가(§4.7): 포털 `/accounts/mcp/` 에서 만든 **1회용 설치 토큰(30분)** 으로 `GET /ci-api/mcp/setup/<토큰>.sh|.ps1`(설치 스크립트 + 사용자 전용 MCP 키 `MCP · <username>` 발급) · `GET /ci-api/mcp/server.py`(MCP 서버) · `POST /ci-api/mcp/report/`(단계 보고). 롤별 스코프(Viewer=`meta:read`·`runs:read` / 일반=+`runs:trigger`·`runs:control` / Admin=+`owners:manage`)만 쓰는 MCP 툴 24개. Swagger 비노출. 설치 URL 은 GET 전용·서버 설정 오류(503)/발급 충돌(409 `setup_conflict`) 시 토큰 보존, `report` 응답에 `registered` 추가.
 - **2026-10-21** — **담당자 관리 API** (`/api/v2/owners/` · `/ci-api/owners/`, §4.6) 추가: 담당자(FE/BE) 매핑 목록·등록·수정·삭제. 신규 스코프 `owners:manage`(명시 부여 전용 — `*` 미포함, admin 소유 키만).
 - **2026-10-15** — Swagger UI/ReDoc 의 경로·설명·예시를 **`/ci-api/` 로 표기**(Try it out 도 `/qg/ci-api/…` 호출, 키 검증 배지도 `/ci-api/me/`). 실제 라우팅(`/api/v2/` 마운트)은 불변이고 문서 페이지·export 는 `/api/v2/` 에만 있다. 본 문서 §1 다이어그램·응답 예시의 링크를 `/ci-api/` 로 정정, export(§4.5·§7.1a)는 브라우저용·이관 완료(이력)임을 명시.
 - **2026-10-12** — `/ci-api/`(게이트웨이 로그인 예외 경로, API Key Bearer/Basic 전용) 도입(§2.1). 서버 이관(2026-10)으로 구 주소 `qualitygate.jkintra.net` 종료.

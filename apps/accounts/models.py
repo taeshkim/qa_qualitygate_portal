@@ -19,6 +19,8 @@ class User(AbstractUser):
         default=Role.VIEWER,
     )
     slack_user_id = models.CharField(max_length=50, blank=True)
+    # 대시보드 마지막 선택 탭("api"|"ui") — 다음 접속 때 기본 탭. 탭 전환 시 /dashboard/tab/ 으로 저장.
+    dashboard_tab = models.CharField(max_length=8, default="api")
 
     class Meta:
         db_table = "accounts_user"

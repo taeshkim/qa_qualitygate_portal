@@ -1,0 +1,18 @@
+{# 처리 이력 — history(actor, from_status, to_status, from_status_display, to_status_display, created_at). show_names 가 참이면 처리자 이름 표시 #}
+{% if history %}
+<ul class="ct-history">
+    {% for h in history %}
+    <li>
+        <time>{{ h.created_at|date:"Y-m-d H:i" }}</time>
+        {% if h.from_status %}
+        <span>{{ h.from_status_display }} &rarr; <strong>{{ h.to_status_display }}</strong></span>
+        {% else %}
+        <span><strong>{{ h.to_status_display }}</strong> (접수)</span>
+        {% endif %}
+        {% if show_names and h.actor %}<span class="text-muted">· {{ h.actor.get_full_name|default:h.actor.username }}</span>{% endif %}
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p class="text-muted" style="margin:0;font-size:0.88rem">처리 이력이 없습니다.</p>
+{% endif %}

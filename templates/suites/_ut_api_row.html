@@ -1,0 +1,40 @@
+{# 판정 큐 API 행 — 컨텍스트: s(스텝 item), group("new"|"recur"), recur_row(재발생 섹션이면 True → s.recur 이전 조치 열 추가) #}
+<tr>
+    {% if user.can_write %}
+    <td style="text-align:center">
+        <input type="checkbox" class="ut-check" name="step_keys" value="{{ s.key }}" data-group="{{ group }}"
+               form="ut-bulk-form" style="cursor:pointer" aria-label="{{ s.name }} 선택">
+    </td>
+    {% endif %}
+    <td>
+        <strong>{{ s.name }}</strong>
+        {% if recur_row %}<div style="margin-top:4px">{% include "suites/_recur_badge.html" with recur=s.recur %}</div>{% endif %}
+        {% if s.url %}<div class="mono text-muted" style="font-size:0.78rem;word-break:break-all">{{ s.url }}</div>{% endif %}
+    </td>
+    <td style="font-size:0.88em">
+        <strong>{{ s.job_run.suite_run.suite.name }}</strong>
+        {% if s.job_run.suite_run.seq_no %}
+        <a href="{% url 'suites:run_detail' s.job_run.suite_run.pk %}" class="mono" style="font-size:0.9em;text-decoration:none">
+            <span style="color:var(--gray-600)">{{ s.job_run.suite_run.suite.short_label }}</span> · #{{ s.job_run.suite_run.seq_no }}
+        </a>
+        {% else %}
+        <a href="{% url 'suites:run_detail' s.job_run.suite_run.pk %}" class="text-muted">Detail</a>
+        {% endif %}
+    </td>
+    <td class="mono" style="font-size:0.9em">{{ s.job_run.job.job_name }}</td>
+    <td>{{ s.completed_at|default:s.job_run.started_at|date:"m-d H:i" }}</td>
+    {% if recur_row %}<td style="min-width:200px;max-width:340px">{% include "suites/_recur_prev.html" with recur=s.recur %}</td>{% endif %}
+    <td style="white-space:nowrap">
+        <a href="{% url 'suites:job_run_error_log' s.job_run.pk %}" class="btn btn-sm btn-secondary" title="Job 에러 로그 상세 (실패 스텝 목록)">
+            <i class="fas fa-magnifying-glass"></i>
+        </a>
+        {% if s.job_run.jenkins_build_url %}<a href="{{ s.job_run.jenkins_build_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" title="Jenkins 빌드"><i class="fas fa-external-link-alt"></i></a>{% endif %}
+    </td>
+    <td style="text-align:right;white-space:nowrap">
+        {% if user.can_write %}
+        {% include "suites/_ut_judge_api.html" %}
+        {% else %}
+        <span class="text-muted" style="font-size:0.82em">권한 없음</span>
+        {% endif %}
+    </td>
+</tr>

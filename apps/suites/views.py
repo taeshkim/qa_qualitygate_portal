@@ -1,12 +1,15 @@
+import datetime
 import logging
 import re
+import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import unquote
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.shortcuts import render, get_object_or_404, redirect
 from django.urls import reverse
 from django.utils import timezone
@@ -56,7 +59,7 @@ def suite_list(request):
 
     tab = "ui" if request.GET.get("tab") == "ui" else "api"
     suites = TestSuite.objects.filter(is_active=True).prefetch_related("jobs")
-    tap_suites = list(TapSuite.objects.filter(is_removed=False).prefetch_related("runs"))
+    tap_suites = list(TapSuite.objects.filter(is_removed=False))
     tap_synced_at = max((s.synced_at for s in tap_suites if s.synced_at), default=None)
     return render(request, "suites/suite_list.html", {
         "suites": suites,
@@ -78,7 +81,7 @@ def tap_suite_table(request):
     from .services_tap import poll_active_tap_runs
 
     poll_active_tap_runs()
-    tap_suites = list(TapSuite.objects.filter(is_removed=False).prefetch_related("runs"))
+    tap_suites = list(TapSuite.objects.filter(is_removed=False))
     tap_synced_at = max((s.synced_at for s in tap_suites if s.synced_at), default=None)
     return render(request, "suites/_tap_suite_table.html", {
         "tap_suites": tap_suites,
@@ -183,19 +186,80 @@ def tap_run_cancel(request, pk):
     return redirect(f"{reverse('suites:suite_list')}?tab=ui")
 
 
+def _tap_case_verdict(c):
+    t = c.get("triage")
+    return t.verdict if t else ""
+
+
+_TAP_CASE_FILTERS = {
+    "failed": lambda c: c.get("is_failed"),
+    "failure": lambda c: c.get("is_failed") and _tap_case_verdict(c) == "failure",
+    "skip": lambda c: c.get("is_failed") and _tap_case_verdict(c) == "skip",
+    "pending": lambda c: c.get("is_failed") and not c.get("triage"),
+}
+_TAP_CASE_FILTER_LABELS = {
+    "failed": "실패(FAIL) 케이스",
+    "failure": "장애로 판정된 케이스",
+    "skip": "Skip 으로 판정된 케이스",
+    "pending": "미분류(판정 대기) 실패 케이스",
+}
+
+
 @login_required
 def tap_run_detail(request, pk):
-    """TAP Run 상세 — 케이스별 결과 + TestRail/TAP 딥링크."""
-    from .models import TapRun
+    """TAP Run 상세 — 케이스별 결과 + TestRail/TAP 딥링크 + 실패 케이스별 장애 판정."""
+    from .models import TAP_FAILED_STATUSES, TapCaseTriage, TapRun
     from .services_tap import poll_tap_run
 
     run = get_object_or_404(TapRun.objects.select_related("tap_suite"), pk=pk)
-    if run.is_active:
-        poll_tap_run(run)  # 열람 시점 최신화 (실패해도 저장본으로 렌더)
+    # 열람 시점 최신화는 쓰기 권한자만 — poll 은 TAP 호출·Slack 발송·재시도 트리거 같은
+    # 부작용이 있어 읽기 전용(Viewer) GET 이 일으키면 안 된다.
+    if run.is_active and request.user.can_write:
+        poll_tap_run(run)  # 실패해도 저장본으로 렌더
         run.refresh_from_db()
+    cases = run.cases
+    # 실패 케이스별 판정(TapCaseTriage) 을 케이스 dict 에 붙인다 — 템플릿에서 버튼/배지 표시.
+    triages = {t.case_id: t for t in TapCaseTriage.objects.filter(run=run)
+               .select_related("triaged_by")}
+    n_failure = n_skip = 0
+    # «조치 후 재발생» — 같은 TAP Suite·같은 케이스가 조치(Skip+조치사항) 판정일 다음 날 이후 다시 실패.
+    # 색인은 이 Suite 의 실패 케이스 ID 로 좁혀 1회 조회하고 파이썬에서 매칭(N+1 없음).
+    from .recurrence import find_recurrence, norm_case_id, ui_actioned_index
+    failed_ids = {norm_case_id(c.get("case_id")) for c in cases
+                  if c.get("status") in TAP_FAILED_STATUSES and isinstance(norm_case_id(c.get("case_id")), int)}
+    recur_index = (ui_actioned_index(suite_ids=[run.tap_suite_id], case_ids=failed_ids)
+                   if failed_ids else {})
+    occurred_at = run.finished_at or run.started_at
+    for c in cases:
+        c["is_failed"] = c.get("status") in TAP_FAILED_STATUSES   # failed + error (TAP failed 집계 기준)
+        c["triage"] = triages.get(c.get("case_id")) if c["is_failed"] else None
+        if c["is_failed"] and recur_index:   # 재발생일 때만 키를 붙인다(템플릿은 없으면 falsy)
+            rec = find_recurrence(recur_index, (run.tap_suite_id, norm_case_id(c.get("case_id"))), occurred_at)
+            if rec:
+                c["recur"] = rec
+        if c["triage"]:
+            if c["triage"].verdict == TapCaseTriage.Verdict.SKIP:
+                n_skip += 1
+            else:
+                n_failure += 1
+    # ?show= 필터 — Run 목록의 장애/Skip/FAIL 배지 링크용. failed=실패 전체, failure=장애 판정,
+    # skip=Skip 판정, pending=미분류. 그 외 값은 무시(전체 표시).
+    show = request.GET.get("show", "")
+    if show in _TAP_CASE_FILTERS:
+        cases = [c for c in cases if _TAP_CASE_FILTERS[show](c)]
+    else:
+        show = ""
     return render(request, "suites/tap_run_detail.html", {
         "run": run,
-        "cases": run.raw_cases_json or [],
+        "cases": cases,
+        "show": show,
+        "show_label": _TAP_CASE_FILTER_LABELS.get(show, ""),
+        "triage_failure": n_failure,
+        "triage_skip": n_skip,
+        "triage_pending": max(0, run.failed - n_failure - n_skip),
+        # 재시도로 대체된 이전 시도는 큐/집계에서 빠지므로 판정 UI 도 숨긴다.
+        "can_triage": (run.status == TapRun.Status.COMPLETED and run.failed > 0
+                       and not run.retries.exists()),
     })
 
 
@@ -595,6 +659,111 @@ def suite_run(request, pk):
     return redirect("suites:run_detail", pk=suite_run.pk)
 
 
+_RUN_LIST_NEXT_KEYS = ("suite", "status", "source", "result", "date", "sort", "page")
+
+# Suite Runs 목록 페이지네이션 — 고정 page_size. count() 없이 offset/limit+1 로 «다음 페이지 있음» 만 판정.
+_RUN_LIST_PAGE_SIZE = 50
+_RUN_LIST_PAGE_MAX = 100000  # 이보다 큰 page 는 이 값으로 clamp (SQLite OFFSET 오버플로 방지 — 결과는 빈 페이지)
+
+# 상태어는 본문에서 한글로 통일(필터 select·칩·배지 공용). 키 = TestSuiteRun.Status 값.
+_RUN_STATUS_KO = {"pending": "대기", "running": "실행 중", "completed": "완료"}
+
+# Suite Runs 목록 정렬 화이트리스트(sort GET). 파라미터 없음/무효값 = 기본(최근 완료순
+# -Coalesce(completed_at, started_at)). 표시 라벨은 «정렬: …» 에 그대로 쓴다.
+_RUN_LIST_DEFAULT_SORT_LABEL = "최근 완료순"
+_RUN_LIST_SORTS = {
+    "started_desc": "시작 최신순",
+    "started_asc": "시작 오래된순",
+    "duration_desc": "소요시간 긴 순",
+    "duration_asc": "소요시간 짧은 순",
+    "failed_desc": "실패 Job 많은 순",
+}
+
+
+def _safe_run_list_next(request):
+    """run_detail 의 ``?next=`` 검증 → «Suite Runs 목록으로» 링크 URL.
+
+    허용: 같은 호스트의 상대 경로이면서 path 가 ``reverse('suites:run_list')`` 와 정확히 같은 것뿐
+    (SCRIPT_NAME 접두는 reverse()·request.get_full_path() 양쪽에 이미 포함돼 일치). 쿼리는 목록 필터
+    키 화이트리스트만 재조립해 유지한다. 외부 URL/다른 경로/제어문자/이상 입력은 전부 무시하고
+    필터 없는 plain run_list 로 폴백(open-redirect 방지).
+    """
+    from urllib.parse import parse_qsl, urlencode, urlsplit
+
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    list_path = reverse("suites:run_list")
+    nxt = request.GET.get("next", "")
+    if not nxt or len(nxt) > 2000 or any(ord(c) < 32 for c in nxt):
+        return list_path
+    if not url_has_allowed_host_and_scheme(
+            nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return list_path
+    parts = urlsplit(nxt)
+    if parts.scheme or parts.netloc or parts.path != list_path:
+        return list_path
+    def _ok(k, v):
+        if k not in _RUN_LIST_NEXT_KEYS or not v:
+            return False
+        if k == "sort":
+            return v in _RUN_LIST_SORTS
+        if k == "page":  # 양의 정수(ASCII 숫자)만 — 상세에서 돌아와도 같은 페이지
+            return v.isascii() and v.isdigit() and len(v) <= 6 and int(v) >= 1
+        return True
+
+    pairs = [(k, str(int(v)) if k == "page" else v)
+             for k, v in parse_qsl(parts.query) if _ok(k, v)]
+    return f"{list_path}?{urlencode(pairs)}" if pairs else list_path
+
+
+def _run_status_context(suite_run):
+    """run_detail / run_status_fragment 공용 컨텍스트 — Job Run 목록 + «실패 요약» 분류.
+
+    분류는 ``TestSuiteRun.annotate_triage`` / ``triage_result`` 와 **같은 기준**:
+      - fail    : status failure|aborted 이면서 (verdict=failure, 또는 status=failure 미분류)
+                  → real_failed 에 세는 실장애 Job. (ABORTED 라도 verdict=failure 확정이면 fail)
+      - skip    : status failure|aborted 이면서 verdict=skip
+      - aborted : status=aborted 이고 verdict 미분류 (중단 — 장애 아님)
+    각 jr 에 ``fail_kind``("fail"|"skip"|"aborted"|"") 와 ``failed_stage_names`` 를 붙인다(템플릿은
+    ``_`` 시작 속성 접근 불가라 공개 이름).
+    """
+    job_runs = list(suite_run.job_runs.select_related("job", "triaged_by").all())
+    fail_n = skip_n = aborted_n = 0
+    bad = []
+    for jr in job_runs:
+        kind = ""
+        if jr.status in ("failure", "aborted"):
+            if jr.verdict == "skip":
+                kind = "skip"
+            elif jr.verdict == "failure":
+                kind = "fail"
+            elif jr.status == "aborted":
+                kind = "aborted"
+            else:
+                kind = "fail"
+        jr.fail_kind = kind
+        jr.failed_stage_names = [
+            s.get("name") for s in (jr.stages_json or [])
+            if isinstance(s, dict) and s.get("name")
+            and str(s.get("status", "")).lower() in ("failed", "failure")
+        ] if kind else []
+        if kind == "fail":
+            fail_n += 1
+        elif kind == "skip":
+            skip_n += 1
+        elif kind == "aborted":
+            aborted_n += 1
+        if kind:
+            bad.append(jr)
+    return {
+        "suite_run": suite_run, "job_runs": job_runs,
+        "bad_job_runs": bad,
+        "fail_job_count": fail_n, "skip_job_count": skip_n, "aborted_job_count": aborted_n,
+        # 폴링 상태줄(«마지막 갱신») 시각 마커 — 프래그먼트 #run-meta[data-fetched-at] 로 내려간다.
+        "fetched_at": timezone.now(),
+    }
+
+
 @login_required
 def run_detail(request, pk):
     suite_run = get_object_or_404(
@@ -603,10 +772,9 @@ def run_detail(request, pk):
     if suite_run.status != TestSuiteRun.Status.COMPLETED:
         _poll_run_status(suite_run)
 
-    job_runs = suite_run.job_runs.select_related("job").all()
-    return render(request, "suites/run_detail.html", {
-        "suite_run": suite_run, "job_runs": job_runs,
-    })
+    ctx = _run_status_context(suite_run)
+    ctx["back_to_list_url"] = _safe_run_list_next(request)
+    return render(request, "suites/run_detail.html", ctx)
 
 
 @login_required
@@ -620,10 +788,27 @@ def run_status_fragment(request, pk):
     if suite_run.status != TestSuiteRun.Status.COMPLETED:
         _poll_run_status(suite_run)
 
-    job_runs = suite_run.job_runs.select_related("job").all()
-    return render(request, "suites/_run_status.html", {
-        "suite_run": suite_run, "job_runs": job_runs,
-    })
+    return render(request, "suites/_run_status.html", _run_status_context(suite_run))
+
+
+def _run_list_url(params):
+    """Suite Runs 목록 URL — 값 있는 파라미터만, 고정 순서로 조립(칩 ×·정렬 링크·초기화 공용)."""
+    from urllib.parse import urlencode
+    pairs = [(k, params[k]) for k in _RUN_LIST_NEXT_KEYS if params.get(k)]
+    base = reverse("suites:run_list")
+    return f"{base}?{urlencode(pairs)}" if pairs else base
+
+
+def _format_run_duration(seconds):
+    """초 → ``1h 02m`` / ``3m 05s`` / ``45s`` (음수는 0 으로)."""
+    sec = max(0, int(seconds))
+    h, rem = divmod(sec, 3600)
+    m, s = divmod(rem, 60)
+    if h:
+        return f"{h}h {m:02d}m"
+    if m:
+        return f"{m}m {s:02d}s"
+    return f"{s}s"
 
 
 @login_required
@@ -646,18 +831,22 @@ def suite_run_list(request):
     # 정렬 = 최근 활동(완료 시각, 없으면 시작 시각). long-running 실패가 뒤늦게 완료돼도
     # 목록 상단에 노출된다 — started_at 정렬이면 시작 시각 자리에 묻혀 방금 실패한 run 이
     # 안 보이던 문제(Slack 알림은 완료 시점에 오는데 목록은 시작 순이라 불일치).
+    from django.db.models import DurationField, ExpressionWrapper, F
     from django.db.models.functions import Coalesce
     qs = (
         TestSuiteRun.annotate_triage(
             TestSuiteRun.objects.select_related("suite", "triggered_by"))
         .annotate(_last_activity=Coalesce("completed_at", "started_at"))
-        .order_by("-_last_activity")
+        .order_by("-_last_activity", "-pk")
     )
     f_suite = request.GET.get("suite", "")
     f_status = request.GET.get("status", "")
     f_source = request.GET.get("source", "")
     f_result = request.GET.get("result", "")
     f_date = request.GET.get("date", "")
+    f_sort = request.GET.get("sort", "")
+    if f_sort not in _RUN_LIST_SORTS:
+        f_sort = ""
 
     if f_suite:
         # 비-UUID 값이 오면 ORM 이 ValueError 를 던져 500 이 되므로 사전 검증.
@@ -671,7 +860,10 @@ def suite_run_list(request):
     # 잘못된 형식은 조용히 무시. __date 는 USE_TZ 하에서 settings.TIME_ZONE 로 변환 후 비교.
     if f_date:
         from django.utils.dateparse import parse_date
-        parsed = parse_date(f_date)
+        try:
+            parsed = parse_date(f_date)  # 형식은 맞지만 존재하지 않는 날짜(2026-99-99)는 ValueError
+        except ValueError:
+            parsed = None
         if parsed is None:
             f_date = ""
         else:
@@ -683,6 +875,12 @@ def suite_run_list(request):
         f_result = ""
     if f_result and f_status and f_status != TestSuiteRun.Status.COMPLETED:
         f_status = ""
+
+    # status / source 도 whitelist — 무효 값은 필터·칩·has_filters·폼 선택 모두에서 무시.
+    if f_status not in dict(TestSuiteRun.Status.choices):
+        f_status = ""
+    if f_source not in ("manual", "scheduled"):
+        f_source = ""
 
     if f_status:
         qs = qs.filter(status=f_status)
@@ -703,7 +901,87 @@ def suite_run_list(request):
             _skipped_failed__gt=0, real_failed=0,
         )
 
-    runs = list(qs[:100])
+    # 정렬 (sort 화이트리스트) — 필터와 독립. 무효/없음 = 위 기본 정렬 그대로(동작 불변).
+    if f_sort.startswith("started"):
+        started = F("started_at").desc(nulls_last=True) if f_sort.endswith("desc") \
+            else F("started_at").asc(nulls_last=True)
+        qs = qs.order_by(started, "-_last_activity", "-pk")
+    elif f_sort.startswith("duration"):
+        # 소요시간 = completed_at - started_at. 미완료(NULL)는 방향과 무관하게 뒤로.
+        qs = qs.annotate(_duration=ExpressionWrapper(
+            F("completed_at") - F("started_at"), output_field=DurationField()))
+        dur = F("_duration").desc(nulls_last=True) if f_sort.endswith("desc") \
+            else F("_duration").asc(nulls_last=True)
+        qs = qs.order_by(dur, "-_last_activity", "-pk")
+    elif f_sort == "failed_desc":
+        qs = qs.order_by("-failed_jobs", "-_last_activity", "-pk")
+
+    # 페이지네이션 — page(1-base, 잘못된 값 = 1), 고정 page_size. 별도 count() 는 annotate_triage 의
+    # JOIN+GROUP BY 때문에 비용이 2배라 쓰지 않는다: offset 부터 page_size+1 건만 가져와 «다음 페이지 있음»
+    # 만 판정한다(총건수는 알 수 없으므로 표기하지 않음 — «이 페이지 N건»).
+    try:
+        page = int(request.GET.get("page", ""))
+    except (TypeError, ValueError):
+        page = 1
+    page = min(max(page, 1), _RUN_LIST_PAGE_MAX)
+    page_size = _RUN_LIST_PAGE_SIZE
+    offset = (page - 1) * page_size
+    fetched = list(qs[offset:offset + page_size + 1])
+    has_next = len(fetched) > page_size
+    runs = fetched[:page_size]
+    total_count = len(runs)  # 이 페이지의 건수
+
+    # 소요시간 표시 (뷰에서 계산 — 템플릿은 `_` 시작 속성 접근 불가라 공개 이름).
+    now = timezone.now()
+    for r in runs:
+        r.duration_text = "-"
+        r.duration_running = False
+        if r.started_at:
+            if r.completed_at:
+                r.duration_text = _format_run_duration((r.completed_at - r.started_at).total_seconds())
+            elif r.status == TestSuiteRun.Status.RUNNING:
+                r.duration_text = _format_run_duration((now - r.started_at).total_seconds())
+                r.duration_running = True
+
+    # 적용 조건 칩 — × 는 그 필터만 뺀 URL(다른 필터·정렬 유지).
+    cur = {"suite": f_suite, "status": f_status, "source": f_source,
+           "result": f_result, "date": f_date, "sort": f_sort}
+    suite_names = {str(s.pk): s.name for s in TestSuite.objects.filter(pk=f_suite)} if f_suite else {}
+    chip_labels = []
+    if f_suite:
+        chip_labels.append(("suite", "Suite", suite_names.get(str(f_suite), str(f_suite))))
+    if f_status:
+        chip_labels.append(("status", "상태", _RUN_STATUS_KO.get(f_status, f_status)))
+    if f_source:
+        chip_labels.append(("source", "트리거",
+                            "단독 (API/UI)" if f_source == "manual" else "스케줄/자동"))
+    if f_result:
+        chip_labels.append(("result", "결과", {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}[f_result]))
+    if f_date:
+        chip_labels.append(("date", "날짜", f_date))
+    chips = [{"key": k, "name": n, "value": v,
+              "remove_url": _run_list_url({**cur, k: ""})} for k, n, v in chip_labels]
+
+    # 정렬 헤더 링크 — 현재 방향이면 반대로 토글. (failed 는 desc 한 방향뿐이라 재클릭=기본 복귀)
+    def _sort_link(asc_key, desc_key, first_key):
+        if f_sort == desc_key:
+            nxt, state = (asc_key or ""), "desc"
+        elif asc_key and f_sort == asc_key:
+            nxt, state = desc_key, "asc"
+        else:
+            nxt, state = first_key, ""
+        return {"url": _run_list_url({**cur, "sort": nxt}), "state": state,
+                "aria": {"asc": "ascending", "desc": "descending"}.get(state, "none")}
+
+    sort_links = {
+        "started": _sort_link("started_asc", "started_desc", "started_desc"),
+        "duration": _sort_link("duration_asc", "duration_desc", "duration_desc"),
+        "failed": _sort_link("", "failed_desc", "failed_desc"),
+    }
+    # 페이지 링크 — 필터·정렬 유지, page=1 은 파라미터 생략(기본). 필터/정렬 링크는 cur 에 page 가 없어 1로 리셋.
+    def _page_url(n):
+        return _run_list_url({**cur, "page": str(n) if n > 1 else ""})
+
     suites = TestSuite.objects.order_by("name")
     return render(request, "suites/run_list.html", {
         "runs": runs,
@@ -713,7 +991,22 @@ def suite_run_list(request):
         "f_source": f_source,
         "f_result": f_result,
         "f_date": f_date,
-        "status_choices": TestSuiteRun.Status.choices,
+        "f_sort": f_sort,
+        "status_choices": [(val, _RUN_STATUS_KO.get(val, label))
+                           for val, label in TestSuiteRun.Status.choices],
+        "chips": chips,
+        "has_filters": bool(chips),
+        "total_count": total_count,
+        "page": page,
+        "page_size": page_size,
+        "has_prev": page > 1,
+        "has_next": has_next,
+        "prev_url": _page_url(page - 1) if page > 1 else "",
+        "next_url": _page_url(page + 1) if has_next else "",
+        "first_page_url": _page_url(1),
+        "sort_label": _RUN_LIST_SORTS.get(f_sort, _RUN_LIST_DEFAULT_SORT_LABEL),
+        "sort_links": sort_links,
+        "reset_url": reverse("suites:run_list"),
     })
 
 
@@ -767,87 +1060,197 @@ def _parse_suite_filter(values):
     return ids
 
 
+_QUEUE_PAGE_SIZE = 50  # 판정 큐 1페이지 건수(고정). 페이지 수에는 상한이 없다.
+
+
+def _queue_page_num(data):
+    try:
+        return max(1, int(data.get("page", "")))
+    except (TypeError, ValueError):
+        return 1
+
+
+def _page_window(page, num_pages, span=2):
+    """페이지 번호 목록 — 처음/끝 + 현재 ±span, 건너뛴 구간은 ``None``(…)."""
+    keep = sorted({1, num_pages} | set(range(max(1, page - span), min(num_pages, page + span) + 1)))
+    out, prev = [], 0
+    for n in keep:
+        if n - prev > 1:
+            out.append(None)
+        out.append(n)
+        prev = n
+    return out
+
+
+def _queue_pagination(request, total, base_params):
+    """판정 큐 페이지네이션 컨텍스트 ``(page_ctx, offset, page_size)``.
+
+    ``page`` 가 마지막 페이지를 넘으면(판정으로 건수가 줄어든 경우) 마지막 페이지로 보정.
+    ``base_params`` = 링크에 보존할 쿼리(kind/brand/suite…) ``[(k, v)]``.
+    """
+    from urllib.parse import urlencode
+
+    size = _QUEUE_PAGE_SIZE
+    num_pages = max(1, -(-total // size))
+    page = min(_queue_page_num(request.GET), num_pages)
+    offset = (page - 1) * size
+    params = [(k, v) for k, v in base_params if v != ""]
+    return {
+        "page": page, "num_pages": num_pages, "size": size,
+        "start": offset + 1 if total else 0, "end": min(offset + size, total),
+        "has_prev": page > 1, "has_next": page < num_pages,
+        "prev": page - 1, "next": page + 1,
+        "window": _page_window(page, num_pages),
+        "qs": urlencode(params),   # 링크: ?{{ qs }}&page=N
+    }, offset, size
+
+
+def _queue_page_params(request):
+    """POST 로 넘어온 현재 페이지(page) → redirect 쿼리 ``[(k, v)]`` (없으면 빈 목록)."""
+    if request.POST.get("page"):
+        return [("page", str(_queue_page_num(request.POST)))]
+    return []
+
+
 def _untriaged_redirect(request):
-    """미판정 큐로 복귀 — POST 로 넘어온 suite 필터(filter_suite)를 보존한 redirect."""
+    """미판정 큐로 복귀 — POST 로 넘어온 suite 필터(filter_suite)·페이지(page)를 보존한 redirect."""
     from urllib.parse import urlencode
 
     from django.urls import reverse
 
     ids = _parse_suite_filter(request.POST.getlist("filter_suite"))
     url = reverse("suites:untriaged_list")
-    if ids:
-        url += "?" + urlencode([("suite", i) for i in ids])
+    params = [("suite", i) for i in ids] + _queue_page_params(request)
+    if params:
+        url += "?" + urlencode(params)
     return redirect(url)
+
+
+_RECUR_SECTION_LIMIT = 200  # «이미 조치한 건(재발생)» 섹션 표시 상한(페이지네이션 없음)
 
 
 @login_required
 def untriaged_list(request):
-    """미 장애 판정(triage) 대기 큐 — 컷오프 이후 미분류(verdict="") 실패 Job 판정 화면.
+    """미 장애 판정(triage) 대기 큐 — ``?kind=api|ui``(기본 api, 잘못된 값→api).
 
-    각 행에서 Failure(실장애) / Skip(자동화 판정 오류 의심) 로 확정하면 그 Job 은
-    큐에서 사라진다(verdict 채워짐). 컷오프·정렬은 ``TestSuiteJobRun.untriaged_pending``.
+    **api**: **실패 스텝 1건 = 판정 1건** (``TestSuiteJobRun.untriaged_steps`` — 컷오프 이후 실패
+    Job 의 미판정 실패 스텝, 스텝 행이 아직 없는 대기 Job 은 합성 스텝 1건) 최신 200건 — 컨텍스트
+    ``api_steps``. 각 행에서 Failure(실장애) / Skip(자동화 판정 오류 의심) 로 확정하면 그 스텝은
+    큐에서 사라지고, Job 의 스텝이 전부 확정되면 Job.verdict 도 채워진다.
+    **Suite 필터 (복수 선택, 즉시 적용)**: ``?suite=<uuid>&suite=<uuid>`` — 대기 스텝이 있는 Suite
+    만 건수(스텝 수)와 함께 체크박스 칩으로 노출하고, 칩을 누르면 별도 적용 버튼 없이 바로 그
+    Suite 들의 대기분만 표시된다(onchange submit). 판정(단건/일괄) 후에도 필터가 유지된다
+    (``filter_suite`` hidden → ``_untriaged_redirect``).
 
-    **Suite 필터 (복수 선택, 즉시 적용)**: ``?suite=<uuid>&suite=<uuid>`` — 대기
-    건이 있는 Suite 만 건수와 함께 체크박스 칩으로 노출하고, 칩을 누르면 별도
-    적용 버튼 없이 바로 그 Suite 들의 대기분만 표시된다(onchange submit). 판정
-    (단건/일괄) 후에도 필터가 유지된다(``filter_suite`` hidden →
-    ``_untriaged_redirect``).
+    **ui**: **실패 케이스 1건 = 판정 1건** (``TapRun.untriaged_cases`` — 최종 시도 · UI
+    컷오프 이후 · 아직 ``TapCaseTriage`` 판정 없는 실패 케이스) 최신 200건 — 컨텍스트
+    ``tap_cases``. Suite 필터 칩은 없다. ``ui_count`` 도 케이스 건수.
+
+    공통 컨텍스트 ``kind`` / ``api_count``(스텝 총 대기 건수) / ``ui_count``(탭 배지용 전체 대기 건수, 필터 무관).
     """
-    from django.db.models import Count
+    from .models import TapRun
+
+    from .brands import brand_tabs, valid_brand
+
+    kind = "ui" if request.GET.get("kind") == "ui" else "api"
+    api_count = TestSuiteJobRun.untriaged_step_count()  # API 는 실패 스텝 건수
+    ui_brand_counts = TapRun.untriaged_case_counts_by_brand()
+    ui_count = sum(ui_brand_counts.values())  # UI 는 실패 케이스 건수
+    ctx = {"kind": kind, "api_count": api_count, "ui_count": ui_count}
+
+    if kind == "ui":
+        brand = valid_brand(request.GET.get("brand", ""))
+        total = ui_brand_counts.get(brand, 0) if brand else ui_count
+        # «조치 후 재발생» 은 아래 별도 섹션으로 분리 — 본 목록·페이지 수는 재발생을 뺀 신규 대기 기준.
+        rec = TapRun.untriaged_recurrence(brand)
+        rec_count = sum(len(v) for v in rec.values())
+        pg, offset, per_page = _queue_pagination(
+            request, max(0, total - rec_count), [("kind", "ui"), ("brand", brand)])
+        cases, total = TapRun.untriaged_cases(
+            limit=per_page, brand=brand, offset=offset, recurrence=rec, mode="new" if rec else "all")
+        recur_cases = (TapRun.untriaged_cases(limit=_RECUR_SECTION_LIMIT, brand=brand, recurrence=rec,
+                                              mode="recurred")[0] if rec else [])
+        ctx.update({
+            "pg": pg,
+            "brand": brand,
+            "brand_tabs": brand_tabs(ui_brand_counts, brand),
+            "tap_cases": cases,
+            "recur_cases": recur_cases, "recur_count": rec_count,
+            "recur_shown_limit": _RECUR_SECTION_LIMIT,
+
+            "api_steps": [], "recur_steps": [],
+            "total_count": total,
+            "shown_count": len(cases),
+            "truncated": False,
+            "suite_counts": [],
+            "selected_suite_ids": [],
+            "is_filtered": False,
+        })
+        return render(request, "suites/untriaged_list.html", ctx)
 
     selected_ids = _parse_suite_filter(request.GET.getlist("suite"))
+    # 필터 없으면 total == api_count — 같은 집계를 두 번 돌리지 않고 재사용.
+    total = (TestSuiteJobRun.untriaged_step_count(selected_ids) if selected_ids else api_count)
+    # «조치 후 재발생» 은 아래 별도 섹션으로 분리 — 본 목록·페이지 수는 재발생을 뺀 신규 대기 기준.
+    rec = TestSuiteJobRun.untriaged_recurrence(selected_ids or None)
+    new_total = max(0, total - len(rec))
+    pg, offset, per_page = _queue_pagination(
+        request, new_total, [("kind", "api")] + [("suite", i) for i in selected_ids])
+    steps, total = TestSuiteJobRun.untriaged_steps(
+        limit=per_page, suite_ids=selected_ids or None, total=new_total, offset=offset,
+        exclude_keys=set(rec) if rec else None)
+    recur_steps = []
+    if rec:
+        recur_steps, _n = TestSuiteJobRun.untriaged_steps(
+            limit=_RECUR_SECTION_LIMIT, suite_ids=selected_ids or None, total=len(rec), only_keys=set(rec))
+        for it in recur_steps:
+            it["recur"] = rec[it["key"]]
 
-    qs = TestSuiteJobRun.untriaged_pending()
-    if selected_ids:
-        qs = qs.filter(suite_run__suite_id__in=selected_ids)
-    total = qs.count()
-    job_runs = list(
-        qs.select_related("job", "suite_run", "suite_run__suite", "suite_run__triggered_by")[:200]
-    )
+    # 필터 칩 — 대기 스텝이 있는 Suite 만, 이름순 + 스텝 건수 (스텝 행 + 행 없는 Job 의 합성 1건).
+    suite_counts = TestSuiteJobRun.untriaged_suite_counts()
 
-    # 필터 칩 — 대기 건이 있는 Suite 만, 이름순 + 건수. order_by 를 명시해 기본
-    # 정렬(_evt)이 GROUP BY 에 끼어들어 행이 쪼개지는 것을 방지.
-    suite_counts = [
-        {"id": str(row["suite_run__suite_id"]), "name": row["suite_run__suite__name"], "n": row["n"]}
-        for row in (
-            TestSuiteJobRun.untriaged_pending()
-            .values("suite_run__suite_id", "suite_run__suite__name")
-            .annotate(n=Count("pk"))
-            .order_by("suite_run__suite__name")
-        )
-    ]
-
-    return render(request, "suites/untriaged_list.html", {
-        "job_runs": job_runs,
+    ctx.update({
+        "pg": pg,
+        "api_steps": steps,
+        "recur_steps": recur_steps, "recur_count": len(rec),
+        "recur_shown_limit": _RECUR_SECTION_LIMIT,
         "total_count": total,
-        "shown_count": len(job_runs),
-        "truncated": total > len(job_runs),
+        "shown_count": len(steps),
+        "truncated": False,
         "suite_counts": suite_counts,
         "selected_suite_ids": selected_ids,
         "is_filtered": bool(selected_ids),
     })
+    return render(request, "suites/untriaged_list.html", ctx)
+
+
+def _job_triage_back(request, job_run):
+    """Job/스텝 판정 후 복귀 — next=run_detail → Suite Run 상세, job_detail → Job 상세(에러 로그),
+    그 외 → 미판정 큐(suite 필터 filter_suite 유지)."""
+    nxt = request.POST.get("next")
+    if nxt == "run_detail":
+        return redirect("suites:run_detail", pk=job_run.suite_run_id)
+    if nxt == "job_detail":
+        return redirect("suites:job_run_error_log", pk=job_run.pk)
+    return _untriaged_redirect(request)
 
 
 @login_required
 def job_run_triage(request, pk):
-    """포털에서 실패 Job 의 verdict(Failure/Skip)를 확정한다 — Slack 버튼과 동일 코어.
+    """포털에서 실패 Job 의 verdict(Failure/Skip)를 **모든 실패 스텝에 일괄** 확정한다 — Slack 버튼과 동일 코어.
 
     권한 = ``can_write``(Viewer 불가). 확정 후 Slack 원본 메시지 갱신·쓰레드 멘션은
-    ``apply_verdict`` 가 담당(해당 run 에 Slack 메시지가 있을 때만). 판정된 Job 은
-    ``untriaged_pending`` 조건에서 빠져 큐에서 자동 제거된다.
+    ``apply_verdict`` 가 담당(해당 run 에 Slack 메시지가 있을 때만). 저장은
+    ``TestSuiteJobRun.apply_job_verdict`` (Job.verdict + 그 Job 의 모든 실패 스텝 행).
+    스텝 1건 단위 판정은 ``job_step_triage``.
     """
     job_run = get_object_or_404(
         TestSuiteJobRun.objects.select_related("job", "suite_run", "suite_run__suite"),
         pk=pk,
     )
-    back = "suites:run_detail" if request.POST.get("next") == "run_detail" else "suites:untriaged_list"
-    back_kwargs = {"pk": job_run.suite_run.pk} if back == "suites:run_detail" else {}
 
     def _back():
-        # 미판정 큐로 돌아갈 땐 suite 필터(filter_suite) 유지.
-        if back == "suites:run_detail":
-            return redirect(back, **back_kwargs)
-        return _untriaged_redirect(request)
+        return _job_triage_back(request, job_run)
 
     if request.method != "POST":
         return _back()
@@ -873,19 +1276,116 @@ def job_run_triage(request, pk):
     return _back()
 
 
+_MAX_STEP_SEQ = 100000  # 스텝 seq 상한 (이 값 미만만 유효)
+_MAX_SKIP_REASON = 500  # TapCaseTriage/JobRunFailedStep.reason·action max_length
+
+
+def _skip_reason_or_error(request, verdict):
+    """판정 POST 의 사유 검증 → ``(reason, action, error)``.
+
+    - **Skip**: 원인(``reason``)과 조치사항(``action``) **둘 다 필수**.
+    - **Failure(장애)**: 장애 사유(``reason``) **필수**, ``action`` 은 받지 않는다(``""``).
+    - 그 외 verdict 는 ``("", "", None)`` (호출부가 잘못된 값을 따로 거른다).
+    공백뿐이거나 각 500자 초과면 ``error`` 메시지(저장 금지).
+    """
+    if verdict == "failure":
+        fields = (("장애 사유", (request.POST.get("reason") or "").strip()),)
+        reason = fields[0][1]
+        action = ""
+    elif verdict == "skip":
+        reason = (request.POST.get("reason") or "").strip()
+        action = (request.POST.get("action") or "").strip()
+        fields = (("원인", reason), ("조치사항", action))
+    else:
+        return "", "", None
+    for label, val in fields:
+        name = f"Skip {label}" if verdict == "skip" else label   # «Skip 원인»·«Skip 조치사항» / «장애 사유»
+        if not val:
+            return "", "", f"{name}{'를' if label == '장애 사유' else '을'} 입력해야 합니다."
+        if len(val) > _MAX_SKIP_REASON:
+            return "", "", f"{name}{'는' if label == '장애 사유' else '은'} {_MAX_SKIP_REASON}자 이내로 입력하세요 (현재 {len(val)}자)."
+    return reason, action, None
+
+
+@login_required
+def job_step_triage(request, pk, seq):
+    """API(Jenkins) **실패 스텝 1건**의 verdict(Failure/Skip)를 포털에서 확정한다.
+
+    권한 = ``can_write``. 대상 Job 은 status=FAILURE, ``seq`` 는 실존 실패 스텝(행이 없는 Job 은
+    콘솔을 파싱해 행을 만든 뒤 판정 — 합성 스텝 seq=0 포함). 재분류(덮어쓰기) 허용.
+    스텝이 전부 확정되면 Job.verdict 가 파생되고(``sync_verdict_from_steps``) 그때 Slack 원본
+    메시지 갱신·멘션. ``next=job_detail`` → Job 상세(에러 로그), ``queue``(기본) → 판정 큐(suite 필터 유지).
+    """
+    from .models import JobRunFailedStep
+
+    job_run = get_object_or_404(
+        TestSuiteJobRun.objects.select_related("job", "suite_run", "suite_run__suite")
+        .defer("console_output"),
+        pk=pk,
+    )
+
+    def _back():
+        return _job_triage_back(request, job_run)
+
+    if request.method != "POST":
+        return _back()
+    if not request.user.can_write:
+        messages.error(request, "판정 권한이 없습니다 (Viewer).")
+        return _back()
+
+    verdict = request.POST.get("verdict", "")
+    if verdict not in (JobRunFailedStep.Verdict.FAILURE, JobRunFailedStep.Verdict.SKIP):
+        messages.error(request, "잘못된 판정 값입니다.")
+        return _back()
+    if not (0 <= seq < _MAX_STEP_SEQ):  # SQLite 정수 오버플로/비정상 요청 차단
+        return HttpResponseBadRequest("invalid seq")
+    reason, action, reason_err = _skip_reason_or_error(request, verdict)
+    if reason_err:
+        messages.error(request, reason_err)
+        return _back()
+    if job_run.status != TestSuiteJobRun.Status.FAILURE:
+        messages.error(request, "판정 대상이 아닙니다 (실패한 Job 의 실패 스텝만 가능).")
+        return _back()
+    if not job_run.ensure_step_rows():
+        messages.error(request, "판정 대상이 아닙니다 (실패 스텝을 찾을 수 없음).")
+        return _back()
+    step = JobRunFailedStep.objects.filter(job_run=job_run, seq=seq).first()
+    if step is None:
+        messages.error(request, "판정 대상이 아닙니다 (이 Job 의 실패 스텝이 아님).")
+        return _back()
+
+    old = TestSuiteJobRun.objects.filter(pk=job_run.pk).values_list("verdict", flat=True).first() or ""
+    JobRunFailedStep.apply(job_run, [seq], verdict, request.user, reason=reason, action=action)
+
+    from apps.notifications.triage import notify_job_verdict_synced
+    notify_job_verdict_synced(job_run, old)
+
+    job_name = job_run.job.job_name if job_run.job else "Job"
+    name = f"{job_name} · {step.name}"
+    ActivityLog.log(
+        request.user, "job_run_triaged", "job_run", target=job_run,
+        target_name=job_name,
+        detail=f"step {seq}/{step.name[:200]} verdict={verdict}" + (f" reason={reason[:120]} action={action[:120]}" if reason else ""),
+    )
+    label = "장애(Failure)" if verdict == JobRunFailedStep.Verdict.FAILURE else "Skip"
+    messages.success(request, f"{name} → {label} 로 판정했습니다.")
+    return _back()
+
+
 @login_required
 def untriaged_bulk_triage(request):
-    """미 장애 판정 큐 — 체크박스로 선택한 실패 Job 들을 일괄 장애/Skip 확정.
+    """미 장애 판정 큐(API) — 체크박스로 선택한 **실패 스텝들**을 일괄 장애/Skip 확정.
 
-    권한 = ``can_write``. 대상은 **status=FAILURE 인 Job Run 만** — 큐 표시
-    기준과 동일(ABORTED 는 판정 대상 아님, SUCCESS 등 오염 id 는 무시가 아니라
-    필터로 걸러짐). ``verdict=""`` 조건은 걸지 않는다 — 제출 사이에 다른
-    관리자가 먼저 판정한 건이 섞여 있어도 **재분류(덮어쓰기) 허용** 정책(단건
-    ``job_run_triage``/Slack 버튼과 동일)에 따라 다시 확정하며, 값이 같으면
-    followup 이 나가지 않아 무해하다. verdict/id 형식이 비정상이면 400 으로
-    차단. Slack 원본 메시지 갱신·쓰레드 멘션은 ``apply_verdicts_bulk`` 가
-    비동기로 처리한다.
+    권한 = ``can_write``. ``step_keys`` = ``"<job_run uuid>:<seq>"`` 목록(최대 300). 각 키는
+    status=FAILURE 인 Job 의 **실존 실패 스텝**일 때만 처리(그 외 키는 건너뜀 — 행이 없는 Job 은
+    콘솔을 파싱해 행을 만든 뒤 판정). 이미 판정된 스텝도 **재분류(덮어쓰기)**. verdict/키 형식이
+    비정상(seq 가 0 <= seq < 100000 밖 포함)이거나 300건 초과면 400. 한 Job 의 파싱/저장 예외는
+    그 Job 만 건너뛰고(로그) 계속. Job 의 스텝이 전부 확정돼 Job.verdict 가 새로 채워진 Job 은
+    Slack 원본 메시지 갱신·멘션 — **데몬 스레드로 비동기**(suite_run 별 chat.update 는 dedupe,
+    ``notify_jobs_verdict_synced_async``).
     """
+    from .models import JobRunFailedStep
+
     if request.method != "POST":
         return _untriaged_redirect(request)
     if not request.user.can_write:
@@ -893,88 +1393,345 @@ def untriaged_bulk_triage(request):
         return _untriaged_redirect(request)
 
     verdict = request.POST.get("verdict", "")
-    if verdict not in (TestSuiteJobRun.Verdict.FAILURE, TestSuiteJobRun.Verdict.SKIP):
+    if verdict not in (JobRunFailedStep.Verdict.FAILURE, JobRunFailedStep.Verdict.SKIP):
         return HttpResponseBadRequest("invalid verdict")
+    reason, action, reason_err = _skip_reason_or_error(request, verdict)
+    if reason_err:
+        messages.error(request, reason_err)
+        return _untriaged_redirect(request)
 
-    raw_ids = request.POST.getlist("job_run_ids")
-    if len(raw_ids) > 300:  # 큐는 최신 200건만 노출 — 그 이상은 비정상 요청
-        return HttpResponseBadRequest("too many job_run_ids")
-    ids = []
-    for v in raw_ids:
+    raw_keys = request.POST.getlist("step_keys")
+    if len(raw_keys) > 300:  # 큐는 최신 200건만 노출 — 그 이상은 비정상 요청
+        return HttpResponseBadRequest("too many step_keys")
+    by_job = {}
+    for k in raw_keys:
         try:
-            ids.append(uuid.UUID(str(v)))
+            rid, sq = str(k).split(":", 1)
+            seq_i = int(sq)
+            if not (0 <= seq_i < _MAX_STEP_SEQ):
+                return HttpResponseBadRequest("invalid step key")
+            by_job.setdefault(uuid.UUID(rid), set()).add(seq_i)
         except (ValueError, TypeError):
-            return HttpResponseBadRequest("invalid job_run id")
-    if not ids:
-        messages.error(request, "선택된 Job 이 없습니다.")
+            return HttpResponseBadRequest("invalid step key")
+    if not by_job:
+        messages.error(request, "선택된 스텝이 없습니다.")
         return _untriaged_redirect(request)
 
-    job_runs = list(
-        TestSuiteJobRun.objects.filter(
-            pk__in=ids, status=TestSuiteJobRun.Status.FAILURE,
-        ).select_related("job", "suite_run", "suite_run__suite")
-    )
-    if not job_runs:
-        messages.error(request, "처리 가능한 실패 Job 이 없습니다 (이미 삭제/변경됨).")
+    job_runs = (TestSuiteJobRun.objects
+                .filter(pk__in=by_job, status=TestSuiteJobRun.Status.FAILURE)
+                .select_related("job", "suite_run", "suite_run__suite")
+                .defer("console_output"))
+    from apps.notifications.triage import notify_jobs_verdict_synced_async
+
+    done, names, synced = 0, [], []
+    for jr in job_runs:
+        old = jr.verdict
+        try:
+            if not jr.ensure_step_rows():
+                continue
+            valid = set(JobRunFailedStep.objects.filter(
+                job_run=jr, seq__in=by_job[jr.pk]).values_list("seq", flat=True))
+            if not valid:
+                continue
+            done += JobRunFailedStep.apply(jr, sorted(valid), verdict, request.user, reason=reason, action=action)
+        except Exception:  # noqa: BLE001 — Job 별 격리: 콘솔 파싱/저장 실패 Job 은 건너뛰고 계속
+            logger.exception("일괄 판정 건너뜀 (job_run=%s)", jr.pk)
+            continue
+        synced.append((jr, old))
+        names.append(f"{jr.job.job_name if jr.job else 'Job'}({len(valid)})")
+    # DB 저장은 위에서 동기 완료 — Slack(chat.update/멘션)은 데몬 스레드로 분리해 요청을 막지 않는다.
+    notify_jobs_verdict_synced_async(synced)
+    if not done:
+        messages.error(request, "처리 가능한 실패 스텝이 없습니다 (이미 삭제/변경됨).")
         return _untriaged_redirect(request)
 
-    from apps.notifications.triage import apply_verdicts_bulk
-    apply_verdicts_bulk(job_runs, verdict, request.user)
-
-    names = ", ".join(jr.job.job_name for jr in job_runs[:10] if jr.job)
-    if len(job_runs) > 10:
-        names += f" 외 {len(job_runs) - 10}건"
+    shown = ", ".join(names[:10]) + (f" 외 {len(names) - 10}건" if len(names) > 10 else "")
     ActivityLog.log(
         request.user, "job_triaged", "job_run",
-        target_name=f"일괄 판정 {len(job_runs)}건",
-        detail=f"verdict={verdict} / {names}",
+        target_name=f"일괄 판정 {done}건",
+        detail=f"verdict={verdict}" + (f" reason={reason[:150]} action={action[:150]}" if reason else "") + f" steps / {shown}",
     )
-    label = "장애(Failure)" if verdict == TestSuiteJobRun.Verdict.FAILURE else "Skip"
-    messages.success(request, f"{len(job_runs)}건을 {label} 로 일괄 판정했습니다.")
+    label = "장애(Failure)" if verdict == JobRunFailedStep.Verdict.FAILURE else "Skip"
+    messages.success(request, f"실패 스텝 {done}건을 {label} 로 일괄 판정했습니다.")
     return _untriaged_redirect(request)
 
 
-@login_required
-def job_run_list(request):
-    """대시보드 결과 분포 도넛 드릴다운 — Job(worker) 단위 결과 목록 (읽기 전용).
+def _untriaged_ui_redirect(request=None):
+    """UI 판정 큐(?kind=ui)로 복귀 — POST 로 넘어온 브랜드 탭(``brand``)을 보존."""
+    from .brands import valid_brand
 
-    도넛과 동일하게 **최근 14일 완료 Suite Run 의 Job Run** 만, 최신순 200건.
-    ``result`` 필터 (도넛과 동일 기준 — 미분류 ABORTED 중단은 장애가 아니라 제외,
-    사람이 verdict 확정한 ABORTED 는 그 판정을 따름):
-      - success : status=success (Pass)
-      - failure : status=failure & verdict≠skip (실장애 — 미분류 포함)
-                  + status=aborted & verdict=failure (명시 확정)
-      - skip    : status=failure/aborted & verdict=skip
-    optional ``suite`` 필터. 판정은 여기서 안 함(판정 큐/Run 상세에서).
+    from urllib.parse import urlencode
+
+    params = [("kind", "ui")]
+    if request is not None:
+        brand = valid_brand(request.POST.get("brand", ""))
+        if brand:
+            params.append(("brand", brand))
+        params += _queue_page_params(request)
+    return redirect(f"{reverse('suites:untriaged_list')}?{urlencode(params)}")
+
+
+def _tap_case_triage_label(verdict):
+    from .models import TapCaseTriage
+    return "장애(Failure)" if verdict == TapCaseTriage.Verdict.FAILURE else "Skip"
+
+
+def _failed_case_map(run):
+    """{case_id: title} — 이 run 의 실패(status=failed) 케이스. 판정 대상 검증용."""
+    return {c["case_id"]: (c.get("title") or "")
+            for c in run.failed_cases() if c.get("case_id") is not None}
+
+
+@login_required
+def tap_case_triage(request, pk, case_id):
+    """UI(TAP) **실패 케이스 1건**의 verdict(Failure/Skip)를 포털에서 확정한다 — 포털 전용.
+
+    권한 = ``can_write``(Viewer 불가). 대상은 completed run 의 **실패(failed) 케이스**만.
+    재분류(덮어쓰기) 허용. ``next=run_detail`` 이면 TAP Run 상세로, 아니면 UI 판정 큐로 복귀.
+    """
+    from .models import TapCaseTriage, TapRun
+
+    run = get_object_or_404(TapRun.objects.select_related("tap_suite"), pk=pk)
+
+    def _back():
+        if request.POST.get("next") == "run_detail":
+            return redirect("suites:tap_run_detail", pk=run.pk)
+        return _untriaged_ui_redirect(request)
+
+    if request.method != "POST":
+        return _back()
+    if not request.user.can_write:
+        messages.error(request, "판정 권한이 없습니다 (Viewer).")
+        return _back()
+
+    verdict = request.POST.get("verdict", "")
+    if verdict not in (TapCaseTriage.Verdict.FAILURE, TapCaseTriage.Verdict.SKIP):
+        messages.error(request, "잘못된 판정 값입니다.")
+        return _back()
+    reason, action, reason_err = _skip_reason_or_error(request, verdict)
+    if reason_err:
+        messages.error(request, reason_err)
+        return _back()
+    if run.status != TapRun.Status.COMPLETED:
+        messages.error(request, "판정 대상이 아닙니다 (완료된 Run 의 실패 케이스만 가능).")
+        return _back()
+    if run.retries.exists():
+        messages.error(request, "재시도로 대체된 이전 시도입니다 — 최종 시도의 실패 케이스에서 판정하세요.")
+        return _back()
+    failed = _failed_case_map(run)
+    if case_id not in failed:
+        messages.error(request, "판정 대상이 아닙니다 (이 Run 의 실패 케이스가 아님).")
+        return _back()
+
+    TapCaseTriage.apply(run, [(case_id, failed[case_id])], verdict, request.user, reason=reason, action=action)
+
+    name = f"[TAP] {run.tap_suite.name} · {failed[case_id] or case_id}"
+    ActivityLog.log(
+        request.user, "tap_run_triaged", "tap_run", target=run,
+        target_name=name,
+        detail=f"verdict={verdict} case_id={case_id}" + (f" reason={reason[:120]} action={action[:120]}" if reason else ""),
+    )
+    messages.success(request, f"{name} → {_tap_case_triage_label(verdict)} 로 판정했습니다.")
+    return _back()
+
+
+@login_required
+def untriaged_bulk_triage_ui(request):
+    """UI(TAP) 미 장애 판정 큐 — 체크박스로 고른 **실패 케이스들**을 일괄 장애/Skip 확정.
+
+    권한 = ``can_write``. ``case_keys`` = ``"<run uuid>:<case_id>"`` 목록(최대 300).
+    각 키는 completed run 의 **실패 케이스**일 때만 처리(그 외는 건너뜀). ``verdict`` 가
+    비정상이거나 키 형식이 틀리거나 300건 초과면 400. 이미 판정된 케이스도 덮어쓴다.
+    """
+    from .models import TapCaseTriage, TapRun
+
+    if request.method != "POST":
+        return _untriaged_ui_redirect(request)
+    if not request.user.can_write:
+        messages.error(request, "판정 권한이 없습니다 (Viewer).")
+        return _untriaged_ui_redirect(request)
+
+    verdict = request.POST.get("verdict", "")
+    if verdict not in (TapCaseTriage.Verdict.FAILURE, TapCaseTriage.Verdict.SKIP):
+        return HttpResponseBadRequest("invalid verdict")
+    reason, action, reason_err = _skip_reason_or_error(request, verdict)
+    if reason_err:
+        messages.error(request, reason_err)
+        return _untriaged_ui_redirect(request)
+
+    raw_keys = request.POST.getlist("case_keys")
+    if len(raw_keys) > 300:  # 큐는 최신 200건만 노출 — 그 이상은 비정상 요청
+        return HttpResponseBadRequest("too many case_keys")
+    by_run = {}
+    for k in raw_keys:
+        try:
+            rid, cid = str(k).split(":", 1)
+            by_run.setdefault(uuid.UUID(rid), set()).add(int(cid))
+        except (ValueError, TypeError):
+            return HttpResponseBadRequest("invalid case key")
+    if not by_run:
+        messages.error(request, "선택된 케이스가 없습니다.")
+        return _untriaged_ui_redirect(request)
+
+    runs = (TapRun.objects.filter(pk__in=by_run, status=TapRun.Status.COMPLETED,
+                                  retries__isnull=True)
+            .select_related("tap_suite").defer("raw_cases_json", "excluded_case_ids"))
+    done, names = 0, []
+    for run in runs:
+        failed = _failed_case_map(run)
+        targets = [(cid, failed[cid]) for cid in sorted(by_run[run.pk]) if cid in failed]
+        if not targets:
+            continue
+        done += TapCaseTriage.apply(run, targets, verdict, request.user, reason=reason, action=action)
+        names.append(f"{run.tap_suite.name}#{run.session_id}({len(targets)})")
+    if not done:
+        messages.error(request, "처리 가능한 실패 케이스가 없습니다 (이미 삭제/변경됨).")
+        return _untriaged_ui_redirect(request)
+
+    shown = ", ".join(names[:10]) + (f" 외 {len(names) - 10}건" if len(names) > 10 else "")
+    ActivityLog.log(
+        request.user, "tap_run_triaged", "tap_run",
+        target_name=f"[TAP] 케이스 일괄 판정 {done}건",
+        detail=f"verdict={verdict}" + (f" reason={reason[:150]} action={action[:150]}" if reason else "") + f" / {shown}",
+    )
+    messages.success(
+        request, f"실패 케이스 {done}건을 {_tap_case_triage_label(verdict)} 로 일괄 판정했습니다.")
+    return _untriaged_ui_redirect(request)
+
+
+@login_required
+def tap_run_list(request):
+    """대시보드 UI 결과 분포 도넛 드릴다운 — TAP Run 목록 (읽기 전용).
+
+    도넛과 동일하게 **최근 14일 · COMPLETED · 최종 시도(retries__isnull=True)** 만, 최신순 200건.
+    ``result`` 필터 (케이스 단위 도넛 기준 — 판정은 실패 케이스별 ``TapCaseTriage``):
+      - success : passed>0
+      - failure : Skip 판정 아닌 실패 케이스가 1건 이상 (미분류 포함)
+      - skip    : Skip 판정 케이스가 1건 이상
+    각 run 에 ``_skip_n``/``_failure_n``/``_untriaged_n`` 어노테이션 (행의 판정 현황 표시)
+    ``status=running`` 이면 진행 중(queued/pending/running) Run 목록으로 전환(대시보드 Running Now 드릴다운 —
+    14일·최종 시도·result/date 필터 무시). optional ``suite``(TapSuite uuid, 형식 오류는 무시), ``date``(YYYY-MM-DD 로컬 날짜, started_at 기준 —
+    대시보드 UI 일별 막대 드릴다운, 형식 오류는 무시). 판정은 여기서 안 함(판정 큐/Run 상세에서).
     """
     from datetime import timedelta
-    from django.db.models.functions import Coalesce
+    from django.db.models import F
+    from .models import TapCaseTriage, TapRun, TapSuite
 
     f_result = request.GET.get("result", "")
     if f_result not in ("success", "failure", "skip"):
         f_result = ""
     f_suite = request.GET.get("suite", "")
 
+    # status=running → 진행 중(대기/실행) Run 목록(대시보드 "Running Now" 카드 드릴다운, 기간·결과 필터 없음).
+    f_status = "running" if request.GET.get("status") == "running" else ""
+    if f_status:
+        base = TapRun.objects.filter(status__in=TapRun.ACTIVE_STATUSES)
+        f_result = ""
+    else:
+        window_ago = timezone.now() - timedelta(days=14)
+        base = TapRun.objects.filter(status=TapRun.Status.COMPLETED, started_at__gte=window_ago,
+                                     retries__isnull=True)
+    qs = (base
+          .select_related("tap_suite", "triggered_by")
+          # raw_cases_json 은 run 당 수백 KB~MB — 목록에선 쓰지 않으므로 로드하지 않는다.
+          .defer("raw_cases_json", "excluded_case_ids")
+          .annotate(_skip_n=TapCaseTriage.count_subquery(TapCaseTriage.Verdict.SKIP),
+                    _failure_n=TapCaseTriage.count_subquery(TapCaseTriage.Verdict.FAILURE))
+          .order_by("-started_at"))
+
+    if f_result == "success":
+        qs = qs.filter(passed__gt=0)
+    elif f_result == "failure":
+        qs = qs.filter(failed__gt=F("_skip_n"))
+    elif f_result == "skip":
+        qs = qs.filter(_skip_n__gt=0)
+
+    if f_suite:
+        try:
+            uuid.UUID(str(f_suite))
+        except (ValueError, TypeError):
+            f_suite = ""
+        else:
+            qs = qs.filter(tap_suite_id=f_suite)
+
+    f_date = "" if f_status else request.GET.get("date", "")
+    if f_date:
+        try:
+            d = datetime.date.fromisoformat(f_date)
+        except ValueError:
+            f_date = ""
+        else:
+            qs = qs.filter(started_at__date=d)  # 로컬(Asia/Seoul) 날짜 — 대시보드 일별 막대 드릴다운
+
+    tap_runs = list(qs[:200])
+    for tr in tap_runs:
+        # 템플릿은 '_' 시작 속성에 접근 못 하므로 공개 이름으로 복사.
+        tr.skip_n, tr.failure_n = tr._skip_n, tr._failure_n
+        tr.untriaged_n = max(0, tr.failed - tr.skip_n - tr.failure_n)
+    tap_suites = TapSuite.objects.order_by("name")
+    return render(request, "suites/tap_run_list.html", {
+        "tap_runs": tap_runs,
+        "tap_suites": tap_suites,
+        "f_result": f_result,
+        "f_suite": f_suite,
+        "f_date": f_date,
+        "f_status": f_status,
+        "shown_count": len(tap_runs),
+    })
+
+
+@login_required
+def job_run_list(request):
+    """대시보드 결과 분포 도넛 드릴다운 — Job(worker) 목록 (읽기 전용). **도넛은 스텝 단위**.
+
+    도넛과 동일하게 **최근 14일 완료 Suite Run 의 Job Run** 만, 최신순 200건.
+    ``result`` 필터 (도넛의 스텝 단위 정의와 일치 — 스텝 통계 ``JobRunStepStat`` 이 있는 Job 은 스텝
+    기준, 없는 Job(백필 전)은 종전 Job 단위 기준. 미분류 ABORTED 중단은 장애 아님, 사람이 verdict
+    확정한 ABORTED 는 그 판정을 따름):
+      - success : status=success, 또는 실패 Job 이어도 통과 스텝(passed>0)이 있는 Job
+      - failure : Skip 판정 아닌 실패 스텝이 1건 이상 (미분류 포함) / (통계 없음) status=failure & verdict≠skip
+                  / status=aborted & verdict=failure
+      - skip    : Skip 판정 스텝이 1건 이상 / (통계 없음) status=failure·aborted & verdict=skip
+    행마다 ``passed_n/failed_n/blocked_n`` + 스텝 판정 건수 ``failure_n/skip_n/untriaged_n`` 와
+    ``has_steps`` 를 붙인다(스텝 행이 없으면 Job 단위 verdict 로 환산). 템플릿용으로
+    ``step_stat``(select_related) / ``failed_steps``(prefetch) 도 로드(2단계 조회: pk 정렬/절단 → 본조회). optional ``suite`` 필터.
+    판정은 여기서 안 함(판정 큐/Job 상세에서).
+    """
+    from datetime import timedelta
+    from django.db.models import F, Q
+    from django.db.models.functions import Coalesce
+
+    from .models import JobRunFailedStep
+
+    f_result = request.GET.get("result", "")
+    if f_result not in ("success", "failure", "skip"):
+        f_result = ""
+    f_suite = request.GET.get("suite", "")
+
+    St = TestSuiteJobRun.Status
     window_ago = timezone.now() - timedelta(days=14)
     qs = (TestSuiteJobRun.objects
           .filter(suite_run__status=TestSuiteRun.Status.COMPLETED,
                   suite_run__started_at__gte=window_ago)
-          .select_related("job", "suite_run", "suite_run__suite")
-          .annotate(_evt=Coalesce("completed_at", "started_at", "suite_run__started_at"))
+          .annotate(_evt=Coalesce("completed_at", "started_at", "suite_run__started_at"),
+                    _skip_n=JobRunFailedStep.count_subquery(JobRunFailedStep.Verdict.SKIP))
           .order_by("-_evt"))
 
-    from django.db.models import Q
+    has_stat = Q(step_stat__isnull=False, status__in=[St.SUCCESS, St.FAILURE])
+    legacy = ~has_stat
     if f_result == "success":
-        qs = qs.filter(status=TestSuiteJobRun.Status.SUCCESS)
+        qs = qs.filter(Q(status=St.SUCCESS) | Q(status=St.FAILURE, step_stat__passed__gt=0))
     elif f_result == "failure":
         qs = qs.filter(
-            (Q(status=TestSuiteJobRun.Status.FAILURE) & ~Q(verdict="skip"))
-            | Q(status=TestSuiteJobRun.Status.ABORTED, verdict="failure")
+            (has_stat & Q(status=St.FAILURE, step_stat__failed__gt=F("_skip_n")))
+            | (legacy & Q(status=St.FAILURE) & ~Q(verdict="skip"))
+            | Q(status=St.ABORTED, verdict="failure")
         )
     elif f_result == "skip":
         qs = qs.filter(
-            status__in=[TestSuiteJobRun.Status.FAILURE, TestSuiteJobRun.Status.ABORTED],
-            verdict="skip",
+            (has_stat & Q(status=St.FAILURE, _skip_n__gt=0))
+            | (legacy & Q(status__in=[St.FAILURE, St.ABORTED], verdict="skip"))
+            | Q(status=St.ABORTED, verdict="skip")
         )
 
     if f_suite:
@@ -985,7 +1742,37 @@ def job_run_list(request):
         else:
             qs = qs.filter(suite_run__suite_id=f_suite)
 
-    job_runs = list(qs[:200])
+    # 2단계 조회 — ① pk 만 ORDER BY _evt LIMIT 200 (정렬·절단에 job_run 의 큰 행을 싣지 않는다)
+    # ② 그 pk 로만 본조회(select_related/prefetch, 콘솔 defer) 후 ①의 순서대로 재배열.
+    pks = list(qs.values_list("pk", flat=True)[:200])
+    by_pk = {jr.pk: jr for jr in (
+        TestSuiteJobRun.objects.filter(pk__in=pks)
+        .select_related("job", "suite_run", "suite_run__suite", "step_stat")
+        .prefetch_related("failed_steps")
+        # 콘솔(수 MB~)은 목록에서 안 쓴다.
+        .defer("console_output", "stages_json"))}
+    job_runs = [by_pk[pk] for pk in pks if pk in by_pk]
+    for jr in job_runs:
+        steps = list(jr.failed_steps.all())  # prefetch — 추가 쿼리 없음
+        try:
+            stat = jr.step_stat
+        except Exception:  # noqa: BLE001 — RelatedObjectDoesNotExist (스텝 통계 없음)
+            stat = None
+        jr.has_steps = bool(steps)
+        jr.passed_n = stat.passed if stat else 0
+        jr.blocked_n = stat.blocked if stat else 0
+        if steps:
+            jr.failed_n = len(steps)
+            jr.skip_n = sum(1 for x in steps if x.verdict == "skip")
+            jr.failure_n = sum(1 for x in steps if x.verdict == "failure")
+            jr.untriaged_n = sum(1 for x in steps if not x.verdict)
+        elif jr.status == St.FAILURE:  # 스텝 행 없음 → Job 1건(=합성 스텝)으로 환산
+            jr.failed_n = 1
+            jr.skip_n = 1 if jr.verdict == "skip" else 0
+            jr.failure_n = 1 if jr.verdict == "failure" else 0
+            jr.untriaged_n = 1 if not jr.verdict else 0
+        else:
+            jr.failed_n = jr.skip_n = jr.failure_n = jr.untriaged_n = 0
     suites = TestSuite.objects.order_by("name")
     return render(request, "suites/job_run_list.html", {
         "job_runs": job_runs,
@@ -1016,11 +1803,28 @@ def job_run_error_log(request, pk):
     from apps.integrations.forms import ApiEndpointOwnerForm
     # 담당자 변경이 즉시 반영되도록 페이지 진입 시 캐시 명시 무효화 (signal 보강).
     invalidate_match_cache()
+    from django.db.models import Prefetch
+
+    from .models import JobRunFailedStep
     job_run = get_object_or_404(
-        TestSuiteJobRun.objects.select_related("job", "suite_run", "suite_run__suite"),
+        TestSuiteJobRun.objects.select_related("job", "suite_run", "suite_run__suite", "triaged_by")
+        # 템플릿이 job_run.failed_steps.all 로 읽는다 — 판정자(st.triaged_by) N+1 방지.
+        .prefetch_related(Prefetch(
+            "failed_steps", queryset=JobRunFailedStep.objects.select_related("triaged_by"))),
         pk=pk,
     )
     error_log = extract_error_log(job_run.console_output)
+    # «조치 후 재발생» — 같은 Suite·같은 스텝명이 조치(Skip+조치사항) 판정일 다음 날 이후 다시 실패.
+    # 색인 1회 조회 + 파이썬 매칭. prefetch 된 스텝 인스턴스에 .recur 를 붙여 템플릿(failed_steps.all)이 읽는다.
+    from .recurrence import api_actioned_index, find_recurrence
+    steps = list(job_run.failed_steps.all())
+    if steps:
+        suite_run = job_run.suite_run
+        recur_index = api_actioned_index(suite_ids=[suite_run.suite_id], names={st.name for st in steps})
+        occurred_at = job_run.completed_at or job_run.started_at or suite_run.started_at
+        for st in steps:
+            st.recur = (find_recurrence(recur_index, (str(suite_run.suite_id), st.name), occurred_at)
+                        if recur_index else None)
     return render(request, "suites/error_log.html", {
         "job_run": job_run,
         "error_log": error_log,
@@ -1110,44 +1914,240 @@ def _abort_suite_run(suite_run):
     return aborted_any
 
 
-@login_required
-def queue_view(request):
-    """대기열 현황: 실행 중인 모든 Suite Run + 대기 중인 Job 목록."""
-    # Running 상태 Run 전부 폴링 업데이트
-    for run in TestSuiteRun.objects.filter(status=TestSuiteRun.Status.RUNNING):
-        _poll_run_status(run)
+_STOP_ALL_PREVIEW_LIMIT = 10
 
+
+def _stop_all_targets(after_schedule_stop=False):
+    """Stop All 의 전역 중단 대상 조회 — 미리보기(queue_view)와 실제 중단(queue_stop_all)의 단일 기준.
+
+    - ``schedules``: ``is_running=True`` 인 모든 RobustnessSchedule.
+    - ``suite_runs``: RUNNING SuiteRun 중 «실행 중 Jenkins 스케줄의 활성 RobustnessRun 에 속한 것» 을
+      제외한 나머지. 스케줄 소속 Run 은 stop_schedule 이 스케줄과 함께 abort 하므로(완료 메시지의
+      «Suite Run M개» 에는 안 잡힘) 스케줄 건수에 포함해 이중 집계하지 않는다. 스케줄을 이미
+      멈춘 뒤 다시 호출하면 제외 집합이 비어 RUNNING 전부가 된다.
+    - ``orphan_runs``: PENDING/RUNNING RobustnessRun 중 위 스케줄(Jenkins, 실행 중)의 stop_schedule 이
+      ABORTED 처리할 것을 제외한 나머지(= 고아). 스케줄 정지 후 재호출하면 남은 활성 Run 전부.
+    ``after_schedule_stop=True`` 는 스케줄 정지 이후 «남은 전부» 조회(제외 집합 없음 — 정지 실패한
+    스케줄의 Run 도 포함해 기존 동작 유지).
+    각 값은 QuerySet — 건수/이름은 호출 측이 평가한다.
+    """
+    from apps.robustness.models import RobustnessRun, RobustnessSchedule
+
+    active_rr = [RobustnessRun.Status.PENDING, RobustnessRun.Status.RUNNING]
+    # stop_schedule 이 직접 정리하는 Run (Jenkins 스케줄 — TAP 스케줄은 RobustnessRun 을 정리하지 않는다)
+    owned = RobustnessRun.objects.filter(
+        status__in=active_rr,
+        schedule__is_running=True,
+        schedule__tap_suite__isnull=True,
+    )
+    if after_schedule_stop:
+        owned = owned.none()
+    schedules = (
+        RobustnessSchedule.objects.filter(is_running=True)
+        .select_related("robustness_test", "test_suite", "tap_suite")
+        .order_by("created_at")
+    )
+    suite_runs = (
+        TestSuiteRun.objects.filter(status=TestSuiteRun.Status.RUNNING)
+        .exclude(pk__in=owned.exclude(suite_run__isnull=True).values("suite_run_id"))
+        .select_related("suite")
+        .order_by("-started_at")
+    )
+    orphan_runs = (
+        RobustnessRun.objects.filter(status__in=active_rr)
+        .exclude(pk__in=owned.values("pk"))
+        .select_related(
+            "schedule__robustness_test", "schedule__test_suite", "schedule__tap_suite",
+        )
+        .order_by("-triggered_at")
+    )
+    return {"schedules": schedules, "suite_runs": suite_runs, "orphan_runs": orphan_runs}
+
+
+def _stop_all_preview(targets):
+    """_stop_all_targets() 결과 → 모달 표시용(건수 + 이름 최대 10개 + 초과 건수)."""
+    def _section(qs, label):
+        items = list(qs)
+        names = [label(o) for o in items[:_STOP_ALL_PREVIEW_LIMIT]]
+        return {
+            "count": len(items),
+            "names": names,
+            "more": max(len(items) - _STOP_ALL_PREVIEW_LIMIT, 0),
+        }
+
+    sections = {
+        "schedules": _section(targets["schedules"], str),
+        "suite_runs": _section(
+            targets["suite_runs"],
+            lambda r: (
+                f"{r.suite.name} ({timezone.localtime(r.started_at):%m/%d %H:%M})"
+                if r.started_at else r.suite.name
+            ),
+        ),
+        "orphan_runs": _section(targets["orphan_runs"], str),
+    }
+    sections["total"] = sum(v["count"] for v in sections.values())
+    return sections
+
+
+def _queue_fmt_duration(seconds):
+    """초 → «N초» / «N분» / «N시간 M분» (표시용, 음수는 0)."""
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return f"{seconds}초"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes}분"
+    h, m = divmod(minutes, 60)
+    return f"{h}시간 {m}분" if m else f"{h}시간"
+
+
+def _queue_wait_info(jr, run, now):
+    """대기 중 Job(PENDING/WAITING/QUEUED)의 «이유 + 경과» 표시 데이터. 대기 상태가 아니면 None.
+
+    경과 기준 시각은 상태별로 근거가 있는 것만 쓴다(추가 쿼리 없음 — run.suite/jr.job 는 select_related).
+    - QUEUED: Jenkins 로 트리거한 시각 ``jr.started_at`` (트리거 시점에 기록됨) → «Jenkins 큐 대기 · 트리거 후 N 경과».
+    - PENDING/WAITING: Job 단위 «대기 시작» 시각 필드가 모델에 없다(started_at 은 트리거 때 기록) →
+      ``run.started_at``(Run 시작) 기준으로 계산하고 문구에 «Run 시작 후» 라고 명시.
+    - WAITING(지연 대기) 의 남은 시간: ``suite.last_job_triggered_at + job.trigger_delay_seconds - now``
+      (apps/suites/throttle.py:claim_trigger_slot 의 게이트와 동일 기준). 다른 Job 이 슬롯을 먼저 점유하면
+      더 늦어질 수 있어 «빠르면 약» 으로 표기한다.
+    """
+    S = TestSuiteJobRun.Status
+    if jr.status == S.QUEUED:
+        elapsed = (
+            f"트리거 후 {_queue_fmt_duration((now - jr.started_at).total_seconds())} 경과"
+            if jr.started_at else ""
+        )
+        return {"kind": "queued", "reason": "Jenkins 큐 대기", "elapsed": elapsed}
+    if jr.status not in (S.PENDING, S.WAITING):
+        return None
+    elapsed = (
+        f"Run 시작 후 {_queue_fmt_duration((now - run.started_at).total_seconds())} 경과"
+        if run.started_at else ""
+    )
+    if jr.status == S.WAITING:
+        delay = jr.job.trigger_delay_seconds or 0
+        last = run.suite.last_job_triggered_at
+        remain = max(0, int(delay - (now - last).total_seconds())) if (last and delay) else 0
+        reason = (
+            f"지연 대기 — 빠르면 약 {_queue_fmt_duration(remain)} 후 자동 실행"
+            if remain > 0 else "지연 대기 — 곧 자동 실행(다음 갱신 시 트리거)"
+        )
+        return {"kind": "delay", "reason": reason, "elapsed": elapsed}
+    reason = "슬롯 대기"
+    if jr.attempt > 1:
+        reason = f"재시도 슬롯 대기 (시도 {jr.attempt}회차)"
+    return {"kind": "slot", "reason": reason, "elapsed": elapsed}
+
+
+def _queue_context():
+    """Queue 목록(요약 + Run 카드) 컨텍스트. 쿼리 = Run 1 + Job Run 1(prefetch) 로 Run 수와 무관."""
+    from django.db.models import Prefetch
+
+    now = timezone.now()
+    S = TestSuiteJobRun.Status
     active_runs = (
         TestSuiteRun.objects.filter(status=TestSuiteRun.Status.RUNNING)
         .select_related("suite", "triggered_by")
+        .prefetch_related(Prefetch(
+            "job_runs",
+            # console_output 은 행당 수십 KB~MB — 이 화면은 쓰지 않으므로 로드하지 않는다.
+            queryset=TestSuiteJobRun.objects.select_related("job").defer("console_output"),
+        ))
         .order_by("-started_at")
     )
 
     queue_data = []
+    totals = {"runs": 0, "running": 0, "waiting": 0, "failed": 0}
     for run in active_runs:
-        job_runs = run.job_runs.select_related("job").all()
-        # PENDING + WAITING(지연 대기) 모두 '아직 트리거 안 된 잡' → Pending 배지에 합산.
-        pending = [jr for jr in job_runs if jr.status in (
-            TestSuiteJobRun.Status.PENDING,
-            TestSuiteJobRun.Status.WAITING,
-        )]
-        queued = [jr for jr in job_runs if jr.status == TestSuiteJobRun.Status.QUEUED]
-        running = [jr for jr in job_runs if jr.status == TestSuiteJobRun.Status.RUNNING]
-        done = [jr for jr in job_runs if jr.status in (
-            TestSuiteJobRun.Status.SUCCESS,
-            TestSuiteJobRun.Status.FAILURE,
-            TestSuiteJobRun.Status.ABORTED,
-        )]
+        job_runs = list(run.job_runs.all())
+        # PENDING + WAITING(지연 대기) 모두 '아직 트리거 안 된 잡' → 대기 배지에 합산. QUEUED 는 별도.
+        pending = [jr for jr in job_runs if jr.status in (S.PENDING, S.WAITING)]
+        queued = [jr for jr in job_runs if jr.status == S.QUEUED]
+        running = [jr for jr in job_runs if jr.status == S.RUNNING]
+        failed = [jr for jr in job_runs if jr.status == S.FAILURE]
+        done = [jr for jr in job_runs if jr.status in (S.SUCCESS, S.FAILURE, S.ABORTED)]
+        for jr in job_runs:
+            jr.wait = _queue_wait_info(jr, run, now)
         queue_data.append({
             "run": run,
             "job_runs": job_runs,
             "pending_count": len(pending),
             "queued_count": len(queued),
             "running_count": len(running),
+            "failed_count": len(failed),
             "done_count": len(done),
         })
+        totals["runs"] += 1
+        totals["running"] += len(running)
+        totals["waiting"] += len(pending) + len(queued)
+        totals["failed"] += len(failed)
 
-    return render(request, "suites/queue.html", {"queue_data": queue_data})
+    return {"queue_data": queue_data, "queue_summary": totals, "fetched_at": now}
+
+
+_QUEUE_POLL_COOLDOWN = 4.0  # 초 — queue_view 가 같은 Run 을 다시 폴링하기 전 최소 간격
+_queue_poll_last = {}  # {run_pk: time.monotonic()} — 프로세스 내 메모리(멀티 프로세스면 프로세스별)
+_queue_poll_lock = threading.Lock()
+
+
+def _queue_poll_allowed(run_pk):
+    """queue_view 전용 Run 별 폴링 쿨다운. 허용이면 시각을 기록하고 True, 쿨다운 중이면 False.
+
+    Run 상세 폴링(run_status_fragment)·그 외 경로는 이 가드를 쓰지 않는다(동작 불변).
+    오래된 항목(쿨다운의 15배 초과)은 호출 때마다 정리해 dict 가 무한히 커지지 않게 한다.
+    """
+    now = time.monotonic()
+    with _queue_poll_lock:
+        stale = now - _QUEUE_POLL_COOLDOWN * 15
+        for k in [k for k, t in _queue_poll_last.items() if t < stale]:
+            del _queue_poll_last[k]
+        last = _queue_poll_last.get(run_pk)
+        if last is not None and now - last < _QUEUE_POLL_COOLDOWN:
+            return False
+        _queue_poll_last[run_pk] = now
+        return True
+
+
+@login_required
+def queue_view(request):
+    """대기열 현황: 실행 중인 모든 Suite Run + 대기 중인 Job 목록.
+
+    ``HX-Request`` 헤더(10초 자동 갱신/새로고침)면 목록 프래그먼트만 렌더한다 — 같은 URL·GET 조회 전용이라
+    로그인/RolePermissionMiddleware(Viewer 는 /suites/queue/ 접근 불가) 정책이 그대로 적용된다.
+    Stop All 모달은 프래그먼트에 포함하지 않는다(갱신이 폼/모달 상태를 건드리지 않게).
+    """
+    from django.utils.cache import patch_vary_headers
+
+    # Stop All 모달 열기 직전 재조회 — Jenkins 폴링 없이 최신 대상 건수·이름만 조각으로 응답.
+    # queue 접근 정책(로그인 + RolePermissionMiddleware)은 그대로, 쓰기 권한자에게만 응답한다.
+    if request.GET.get("stop_all_preview"):
+        if not request.user.can_write:
+            return HttpResponseForbidden("forbidden")
+        resp = render(request, "suites/_stop_all_body.html",
+                      {"stop_all": _stop_all_preview(_stop_all_targets())})
+        resp["Cache-Control"] = "no-store"
+        patch_vary_headers(resp, ["HX-Request"])
+        return resp
+
+    # Running 상태 Run 전부 폴링 업데이트 (Jenkins 호출 — 자동 갱신 간격 10초의 비용 근거).
+    # Run 별 최소 간격(4초) 쿨다운 — 여러 탭/수동 새로고침이 겹쳐도 같은 Run 을 연달아 폴링하지 않는다.
+    for run in TestSuiteRun.objects.filter(status=TestSuiteRun.Status.RUNNING).select_related("suite"):
+        if _queue_poll_allowed(run.pk):
+            _poll_run_status(run)
+
+    ctx = _queue_context()
+    if request.headers.get("HX-Request"):
+        resp = render(request, "suites/_queue_list.html", ctx)
+        patch_vary_headers(resp, ["HX-Request"])
+        return resp
+    if request.user.can_write:
+        # Stop All 확인 모달용 — queue_stop_all 과 같은 기준(_stop_all_targets)으로 미리보기.
+        ctx["stop_all"] = _stop_all_preview(_stop_all_targets())
+    resp = render(request, "suites/queue.html", ctx)
+    patch_vary_headers(resp, ["HX-Request"])
+    return resp
 
 
 @login_required
@@ -1161,7 +2161,7 @@ def queue_stop_all(request):
     from apps.robustness.services import stop_schedule
 
     schedule_count = 0
-    for sched in RobustnessSchedule.objects.filter(is_running=True):
+    for sched in _stop_all_targets()["schedules"]:
         try:
             stop_schedule(sched)
             schedule_count += 1
@@ -1169,8 +2169,10 @@ def queue_stop_all(request):
             logger.exception("Failed to stop schedule %s", sched.pk)
 
     # 남아있는 모든 RUNNING SuiteRun 강제 중단
+    # (스케줄을 멈춘 뒤 다시 조회 — 스케줄 소속 Run 은 이미 정리돼 남은 RUNNING 전부가 대상)
+    after = _stop_all_targets(after_schedule_stop=True)
     run_count = 0
-    for run in TestSuiteRun.objects.filter(status=TestSuiteRun.Status.RUNNING):
+    for run in after["suite_runs"]:
         try:
             if _abort_suite_run(run):
                 run_count += 1
@@ -1178,9 +2180,7 @@ def queue_stop_all(request):
             logger.exception("Failed to abort suite_run %s", run.pk)
 
     # 혹시 남은 진행중 RobustnessRun(고아) 도 ABORTED 처리
-    RobustnessRun.objects.filter(
-        status__in=[RobustnessRun.Status.PENDING, RobustnessRun.Status.RUNNING]
-    ).update(
+    after["orphan_runs"].update(
         status=RobustnessRun.Status.ABORTED,
         completed_at=timezone.now(),
     )
@@ -1447,6 +2447,14 @@ def _poll_run_status(suite_run):
             job_run.job.save(update_fields=["total_stages"])
 
         job_run.save()
+
+        # 스텝(케이스) 단위 판정용 요약 파싱 — terminal 로 확정된 Job 만(재시도 PENDING 복귀·진행 중은
+        # 건너뜀). 실패해도 폴링을 깨뜨리지 않는다. Slack 알림(아래 SUITE_RUN_FAILED) 전에 기록.
+        if job_run.status in (TestSuiteJobRun.Status.SUCCESS,
+                              TestSuiteJobRun.Status.FAILURE,
+                              TestSuiteJobRun.Status.ABORTED):
+            from .step_parser import record_job_steps_safe
+            record_job_steps_safe(job_run, job_run.console_output or "")
 
     # 2. 집계 업데이트
     all_job_runs = suite_run.job_runs.all()

@@ -1,0 +1,20 @@
+{# Contact 목록 페이지네이션 — pg: page,num_pages,size,start,end,has_prev,has_next,prev,next,window(None=…),qs. qs 가 비면 ?page=N #}
+{% if pg.num_pages > 1 %}
+<nav class="ut-pager" aria-label="페이지 이동" style="display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin:14px 0">
+    {% if pg.has_prev %}
+    <a href="{{ pg_base|default:request.path }}?{% if pg.qs %}{{ pg.qs }}&{% endif %}page={{ pg.prev }}" class="btn btn-sm btn-secondary">&laquo; 이전</a>
+    {% endif %}
+    {% for n in pg.window %}
+    {% if n is None %}
+    <span class="text-muted">…</span>
+    {% elif n == pg.page %}
+    <span class="btn btn-sm btn-primary" aria-current="page" style="cursor:default">{{ n }}</span>
+    {% else %}
+    <a href="{{ pg_base|default:request.path }}?{% if pg.qs %}{{ pg.qs }}&{% endif %}page={{ n }}" class="btn btn-sm btn-secondary">{{ n }}</a>
+    {% endif %}
+    {% endfor %}
+    {% if pg.has_next %}
+    <a href="{{ pg_base|default:request.path }}?{% if pg.qs %}{{ pg.qs }}&{% endif %}page={{ pg.next }}" class="btn btn-sm btn-secondary">다음 &raquo;</a>
+    {% endif %}
+</nav>
+{% endif %}

@@ -17,8 +17,9 @@
 
 <p class="text-muted" style="margin:-8px 0 16px">
     대시보드 <strong>결과 분포 도넛</strong>의 드릴다운입니다 — 최근 <strong>14일</strong> 완료 Suite Run 의
-    <strong>Job(worker) 단위</strong> 결과(최신 200건). 장애 = 실패 중 Skip 분류 아닌 것(미분류 포함).
-    중단(ABORTED)은 장애로 세지 않습니다(사람이 Failure 로 확정한 경우만 장애).
+    <strong>Job(worker)</strong> 결과(최신 200건)이며, 도넛 숫자는 <strong>실패 스텝(케이스) 단위</strong>입니다 —
+    Job 1건에 실패 스텝이 여러 개면 판정도 스텝마다 1건씩이고, 행의 배지는 그 Job 의 스텝 판정 건수(🔴 장애 / ⏭️ Skip / 미분류)입니다.
+    장애 = 실패 중 Skip 분류 아닌 것(미분류 포함). 중단(ABORTED)은 장애로 세지 않습니다(사람이 Failure 로 확정한 경우만 장애).
 </p>
 
 <form method="get" class="card" style="padding:12px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:16px">
@@ -74,14 +75,29 @@
                         {% if jr.result_label == 'Pass' %}
                         <span class="status-badge status-pass">PASS</span>
                         {% elif jr.result_label == 'Failure' %}
-                        <span class="status-badge status-fail">🔴 FAILURE</span>
+                        <span class="status-badge no-icon status-fail">🔴 FAILURE</span>
                         {% elif jr.result_label == 'Skip' %}
-                        <span class="status-badge status-na" title="자동화 판정 오류 의심 및 자동화 코드 이슈 추정">⏭️ SKIP</span>
+                        <span class="status-badge no-icon status-na" title="자동화 판정 오류 의심 및 자동화 코드 이슈 추정">⏭️ SKIP</span>
                         {% elif jr.result_label == 'Aborted' %}
                         <span class="status-badge status-na" title="중단(ABORTED) — 스케줄 정지/취소 등. 장애로 집계하지 않으며 판정 대상 아님">ABORTED</span>
                         {% else %}
                         <span class="status-badge status-fail" title="미분류 — 판정 대기">FAIL</span>
                         {% endif %}
+                        {# 실패 스텝 행이 있으면 스텝 판정 건수 배지 + 스텝 통계. 없으면(스텝 요약 없는 Job) 기존 Job 단위 표기만. #}
+                        {% with steps=jr.failed_steps.all stat=jr.step_stat %}
+                        {% if steps %}
+                        <div style="margin-top:4px;font-size:0.82em" title="실패 스텝 {{ steps|length }}건의 판정 현황">
+                            {% include "suites/_step_verdict_badges.html" with steps=steps %}
+                        </div>
+                        {% elif stat and stat.failed %}
+                        <div class="text-muted" style="margin-top:4px;font-size:0.78em">실패 스텝 {{ stat.failed }}건</div>
+                        {% endif %}
+                        {% if stat %}
+                        <div class="text-muted" style="margin-top:2px;font-size:0.74em" title="스텝 통계 (통과 / 실패 / BLOCKED 선행실패)">
+                            통과 {{ stat.passed }} · 실패 {{ stat.failed }} · BLOCKED {{ stat.blocked }}
+                        </div>
+                        {% endif %}
+                        {% endwith %}
                     </td>
                     <td>{{ jr.completed_at|default:jr.started_at|date:"m-d H:i" }}</td>
                     <td>

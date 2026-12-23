@@ -24,6 +24,10 @@ class ActivityLog(models.Model):
         API_HOST_UPDATED = "api_host_updated", "호스트 매핑 수정"
         API_HOST_DELETED = "api_host_deleted", "호스트 매핑 삭제"
         OWNER_NOTIFIED = "owner_notified", "담당자 Slack 노티 발송"
+        CONTACT_CREATED = "contact_created", "Contact 접수"
+        CONTACT_PROCESSED = "contact_processed", "Contact 처리"
+        CONTACT_DELETED = "contact_deleted", "Contact 삭제"
+        MCP_ACCESS_QUERIED = "mcp_access_queried", "MCP 권한 조회(QS)"
 
     class TargetType(models.TextChoices):
         GATE_FOLDER = "gate_folder", "Quality Gate 인스턴스"
@@ -36,6 +40,7 @@ class ActivityLog(models.Model):
         USER = "user", "사용자"
         API_ENDPOINT_OWNER = "api_endpoint_owner", "API Endpoint Owner"
         API_HOST_MAPPING = "api_host_mapping", "API Host Mapping"
+        CONTACT = "contact", "Contact (개선·의견)"
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,

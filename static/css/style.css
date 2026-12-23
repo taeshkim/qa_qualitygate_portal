@@ -16,7 +16,7 @@
     --gray-200: #e5e7eb;
     --gray-300: #d1d5db;
     --gray-400: #9ca3af;
-    --gray-500: #6b7280;
+    --gray-500: #5b6472;      /* P2 대비 보정: 구 #6b7280 은 --bg 4.51:1·gray-100 4.39:1 (경계/미달) → --bg 5.58:1 · gray-100 5.44:1 · 오로라 배경 최암부 #ebeff9 5.20:1 */
     --gray-600: #4b5563;
     --gray-700: #374151;
     --gray-800: #1f2937;
@@ -29,7 +29,7 @@
     --border: #e5e7eb;
     --border-strong: #d1d5db;
     --text: #1f2937;
-    --text-muted: #6b7280;
+    --text-muted: #5b6472;    /* --gray-500 과 동일(위 주석 참고) */
     --shadow-color: rgba(0, 0, 0, 0.1);
     --glass-bg: rgba(255, 255, 255, 0.55);
     --glass-border: rgba(255, 255, 255, 0.65);
@@ -46,9 +46,24 @@
     --sidebar-hover-bg: #374151;
     /* ── 기타 ── */
     --sidebar-width: 240px;
-    --env-dev: #3b82f6;
-    --env-stg: #22c55e;
-    --env-prd: #f97316;
+    /* 환경 배지 — 흰 글씨 4.5:1 이상으로 보정 (구 #3b82f6 3.68 / #22c55e 2.28 / #f97316 2.80 → 5.17 / 5.02 / 5.18) */
+    --env-dev: #2563eb;
+    --env-stg: #15803d;
+    --env-prd: #c2410c;
+    /* 텍스트로 쓰는 의미색 — 라이트의 --success/--warning/--danger 는 흰/--bg 위 글자로는 미달(3.30/2.15/4.50)이라 별도 토큰 */
+    --success-text: #14773a;  /* 흰 5.63 / --bg 5.25 */
+    --warning-text: #a94d09;  /* 흰 5.60 / --bg 5.22 */
+    --danger-text: #b91c1c;   /* 흰 6.47 / --bg 6.03 */
+    /* 링크·활성 탭 글자색 (다크는 --primary #6366f1 이 surface 위 3.77:1 이라 밝은 값) */
+    --primary-text: #4f46e5;
+    /* 주 버튼 배경 — 흰 글씨 4.5:1 이상 (라이트 #4f46e5 6.29:1; 다크는 [data-theme=dark] 에서 보정) */
+    --btn-primary-bg: #4f46e5;
+    --btn-primary-hover: #4338ca;
+    /* 키보드 포커스 링 — 라이트 #4f46e5 (흰 6.29:1 / --bg 5.86:1), 다크는 [data-theme=dark] 에서 #818cf8 */
+    --focus-ring: #4f46e5;
+    /* 위험 버튼 배경 — 흰 글씨 4.5:1 이상 (라이트 #dc2626 4.83:1 / hover #b91c1c 6.47:1) */
+    --btn-danger-bg: #dc2626;
+    --btn-danger-hover: #b91c1c;
 }
 
 /* ============================================================
@@ -94,6 +109,19 @@
     --sidebar-bg: #0c1626;
     --sidebar-border: #1f2c44;
     --sidebar-hover-bg: #1b2740;
+    /* 포커스 링 — #818cf8 : surface #131d31 5.64:1 / bg #0a111e 6.33:1 */
+    --focus-ring: #818cf8;
+    /* 텍스트 의미색(다크 기본 --success/--warning/--danger 가 이미 8.7/10.1/6.3:1 이라 그대로) + 링크색 #818cf8 surface 5.64:1 */
+    --success-text: #34d399;
+    --warning-text: #fbbf24;
+    --danger-text: #fb7185;
+    --primary-text: #818cf8;
+    /* 주 버튼 — 다크 --primary #6366f1 은 흰 글씨 4.47:1(미달) → 라이트와 같은 #4f46e5 6.29:1 / hover #4338ca 8.0:1 */
+    --btn-primary-bg: #4f46e5;
+    --btn-primary-hover: #4338ca;
+    /* 위험 버튼 — 다크의 --danger(#fb7185)는 흰 글씨 2.69:1 이라 진한 로즈로 보정: #e11d48 4.70:1 / hover #be123c 6.29:1 */
+    --btn-danger-bg: #e11d48;
+    --btn-danger-hover: #be123c;
     color-scheme: dark;
 }
 
@@ -101,6 +129,37 @@
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+}
+
+/* ============================================================
+   전역 키보드 포커스 링 (:focus-visible 에만 — 마우스 클릭에는 안 보임)
+   outline 2px + offset 2px 로 요소 바깥(페이지/카드 표면) 위에 그려져 3:1 이상 대비.
+   페이지 로컬 :focus-visible 규칙(대시보드 탭 등)은 같은 모양이라 그대로 공존.
+   ============================================================ */
+a:focus-visible,
+button:focus-visible,
+.btn:focus-visible,
+[role="button"]:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+/* 입력류는 테두리에 붙여(offset 1px) 레이아웃 겹침 최소화 — form-input 의 box-shadow 링과 함께 보인다 */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline-offset: 1px;
+}
+/* 사이드바는 두 테마 공통 다크(#111827/#0c1626) — 밝은 링, overflow 클리핑 방지를 위해 안쪽으로 */
+.sidebar a:focus-visible,
+.sidebar button:focus-visible,
+.sidebar [tabindex]:not([tabindex="-1"]):focus-visible {
+    outline-color: #a5b4fc; /* #111827 8.90:1 */
+    outline-offset: -2px;
 }
 
 body {
@@ -134,7 +193,36 @@ body {
 .sidebar-header {
     padding: 20px;
     border-bottom: 1px solid var(--sidebar-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
 }
+
+.sidebar-header .brand-mini { display: none; }
+
+/* 사이드 메뉴 접기/펼치기 버튼 (데스크톱에서만 — 모바일은 드로어) */
+.sb-toggle {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--sidebar-border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--sidebar-text);
+    font-size: 0.8125rem;
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s;
+}
+.sb-toggle:hover { background: var(--sidebar-hover-bg); color: var(--sidebar-text-active); }
+.sb-toggle i { transition: transform 0.2s; }
+
+.nav-menu li a i,
+.logout-link i,
+.user-info i { width: 1.25em; text-align: center; flex: none; }
 
 .sidebar-header h2 {
     font-size: 1.25rem;
@@ -179,26 +267,28 @@ body {
     align-items: center;
     gap: 8px;
     font-size: 0.85rem;
-    color: var(--gray-400);
+    color: var(--sidebar-text);   /* 사이드바는 두 테마 공통 다크 — #9ca3af on #111827 6.99:1 / on #0c1626 7.2:1 */
     margin-bottom: 8px;
 }
 
 .role-badge {
-    font-size: 0.7rem;
-    background: var(--gray-700);
-    padding: 2px 6px;
+    font-size: 0.8125rem;
+    background: var(--sidebar-hover-bg);  /* 구 var(--gray-700): 다크에서 밝은 #c8d0e2 위 회색 글자 2.19:1 → 두 테마 모두 어두운 칩 + 밝은 글자 */
+    color: #e5e7eb;                       /* #374151 위 7.5:1 / #1b2740 위 12:1 */
+    padding: 2px 8px;
     border-radius: 4px;
+    line-height: 1.4;
 }
 
 .logout-link {
     display: block;
-    color: var(--gray-500);
+    color: var(--sidebar-text);   /* 구 var(--gray-500): 라이트에서 #111827 위 3.67:1 */
     text-decoration: none;
     font-size: 0.85rem;
 }
 
 .logout-link:hover {
-    color: var(--danger);
+    color: #fb7185;               /* 사이드바(항상 다크) 위 6.4:1 — 구 var(--danger) 라이트 #dc2626 은 3.7:1 */
 }
 
 /* Main Content */
@@ -230,6 +320,70 @@ body {
         radial-gradient(820px 640px at 62% 116%, rgba(139, 92, 246, 0.20), transparent 55%),
         linear-gradient(180deg, #0a111e 0%, #0b1424 55%, #0a1120 100%);
 }
+/* 사이드 메뉴 접힘(데스크톱 ≥769px) — <html class="sb-collapsed">. 아이콘만 보이고, 아이콘에 올리면 풀 메뉴명 툴팁(data-tip).
+   라벨 텍스트는 시각적으로만 숨겨(접근성 이름 유지) 스크린리더에는 그대로 읽힌다. */
+@media (min-width: 769px) {
+    .sidebar { transition: width 0.2s ease; }
+    .main-content { transition: margin-left 0.2s ease; }
+    .app-bg { transition: left 0.2s ease; }
+
+    html.sb-collapsed { --sidebar-width: 68px; }
+
+    html.sb-collapsed .sidebar-header { flex-direction: column; padding: 14px 0; gap: 10px; justify-content: center; }
+    html.sb-collapsed .sidebar-header .brand-full { display: none; }
+    html.sb-collapsed .sidebar-header .brand-mini { display: inline; }
+    html.sb-collapsed .sidebar-header h2 { font-size: 1.05rem; text-align: center; }
+    html.sb-collapsed .sb-toggle i { transform: rotate(180deg); }
+
+    html.sb-collapsed .nav-menu li a { justify-content: center; gap: 0; padding: 12px 0; }
+    html.sb-collapsed .nav-menu li a.active { border-left-width: 3px; padding-left: 0; }
+    html.sb-collapsed .nav-menu li { margin-left: 0; }
+
+    html.sb-collapsed .nav-label,
+    html.sb-collapsed .sidebar-footer .btn span,
+    html.sb-collapsed .user-info span,
+    html.sb-collapsed .logout-link .nav-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+
+    html.sb-collapsed .sidebar-footer { padding: 12px 8px; }
+    html.sb-collapsed .sidebar-footer .btn { justify-content: center; gap: 0; padding-left: 0; padding-right: 0; }
+    html.sb-collapsed .user-info { justify-content: center; gap: 0; }
+    html.sb-collapsed .logout-link { text-align: center; }
+
+    /* 툴팁 — 마우스 올림/키보드 포커스 시 풀 메뉴명 */
+    html.sb-collapsed .sidebar [data-tip] { position: relative; }
+    html.sb-collapsed .sidebar [data-tip]:hover::after,
+    html.sb-collapsed .sidebar [data-tip]:focus-visible::after {
+        content: attr(data-tip);
+        position: absolute;
+        left: calc(100% + 10px);
+        top: 50%;
+        transform: translateY(-50%);
+        padding: 6px 10px;
+        border-radius: 6px;
+        background: #0f172a;
+        color: #f8fafc;
+        border: 1px solid var(--sidebar-border);
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+        font-size: 0.8125rem;
+        font-weight: 500;
+        line-height: 1.2;
+        white-space: nowrap;
+        pointer-events: none;
+        z-index: 1300;
+    }
+}
+/* 펼친 상태에서는 접기 버튼에 툴팁이 필요 없고, 모바일에서는 버튼 자체를 숨긴다. */
+@media (max-width: 768px) {
+    .sb-toggle { display: none; }
+}
+
 /* Mobile top bar + off-canvas drawer (기본은 숨김 — ≤768px 미디어쿼리에서 활성) */
 .mobile-topbar { display: none; }
 .sidebar-overlay { display: none; }
@@ -246,7 +400,8 @@ body {
 .page-header h1 {
     font-size: 1.5rem;
     font-weight: 700;
-    background: linear-gradient(90deg, #4f46e5 0%, #06b6d4 100%);
+    /* 라이트: 끝색 #0891b2 (옛 #06b6d4 는 밝은 배경 위 2.1:1) — 큰 글씨(24px bold) 3:1 이상. 다크는 아래 override */
+    background: linear-gradient(90deg, #4f46e5 0%, #0e7490 100%);
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -299,7 +454,7 @@ body {
     background: var(--gray-50);
     font-weight: 600;
     color: var(--gray-600);
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -313,7 +468,8 @@ body {
     display: inline-block;
     padding: 3px 10px;
     border-radius: 12px;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
     font-weight: 600;
     text-decoration: none;
 }
@@ -335,7 +491,61 @@ body {
 
 .status-na {
     background: var(--gray-100);
-    color: var(--gray-500);
+    color: var(--gray-600); /* 라이트: #4b5563 on #f3f4f6 = 6.87:1 (기존 gray-500 4.39:1 → AA 보정). 다크는 #aeb9cf on #172238 = 8.05:1 */
+}
+
+/* ── 상태 배지: 색 외 단서(아이콘) + 신규 상태 3종 ──────────────────────────
+   Font Awesome 6.5.1 Free (base.html 에서 CDN 로드) 글리프를 ::before 로. 템플릿 수정 불필요.
+   .status-badge 에만 적용(.result-large 등 큰 결과 라벨은 제외). 글자에 이모지가 이미 붙은 배지는
+   class 에 no-icon 을 추가하면 아이콘을 끈다. 인라인 style 로 색만 덮는 중립 배지는 status-* 클래스가 없어 아이콘 없음. */
+.status-badge.status-pass::before,
+.status-badge.status-fail::before,
+.status-badge.status-running::before,
+.status-badge.status-na::before,
+.status-badge.status-pending::before,
+.status-badge.status-queued::before,
+.status-badge.status-done::before {
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    font-style: normal;
+    display: inline-block;
+    margin-right: 5px;
+    font-size: 0.85em;
+    line-height: 1;
+    text-rendering: auto;
+    -webkit-font-smoothing: antialiased;
+}
+.status-badge.status-pass::before    { content: "\f00c"; } /* check */
+.status-badge.status-fail::before    { content: "\f00d"; } /* xmark */
+.status-badge.status-running::before { content: "\f110"; animation: qg-spin 1.2s linear infinite; } /* spinner */
+.status-badge.status-na::before      { content: "\f068"; } /* minus */
+.status-badge.status-pending::before { content: "\f017"; } /* clock */
+.status-badge.status-queued::before  { content: "\f03a"; } /* list */
+.status-badge.status-done::before    { content: "\f058"; } /* circle-check */
+/* 아이콘이 의미 없는 곳(숫자 카운트 배지 등)·이모지 중복 방지용 opt-out */
+.status-badge.no-icon::before,
+.admin-tabs .status-badge::before { content: none !important; display: none; }
+
+@keyframes qg-spin { to { transform: rotate(360deg); } }
+
+/* 대기(pending) — 시계 + 점선 윤곽(투명 배경): Running(파랑 채움/스피너)·Na(회색 채움/대시)와 구분 */
+.status-pending {
+    background: transparent;
+    color: #475569;                 /* on #fff 7.58:1 */
+    border: 1px dashed #64748b;
+    padding: 2px 9px;
+}
+/* 큐 대기(queued) — 목록 아이콘 + 보라 계열(Running 파랑과 구분) */
+.status-queued {
+    background: #f3e8ff;
+    color: #6b21a8;                 /* 7.39:1 */
+}
+/* 완료(done) — 원형 체크 + 중립 슬레이트(Pass 초록과 혼동 방지: '성공'이 아닌 '끝남') */
+.status-done {
+    background: #e2e8f0;
+    color: #1e293b;                 /* 11.7:1 */
+    border: 1px solid #94a3b8;
+    padding: 2px 9px;
 }
 
 /* Environment Badges */
@@ -343,7 +553,8 @@ body {
     display: inline-block;
     padding: 2px 8px;
     border-radius: 4px;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
     font-weight: 600;
     color: white;
 }
@@ -361,17 +572,40 @@ body {
 }
 
 .stage-dot {
-    width: 12px;
-    height: 12px;
+    width: 14px;
+    height: 14px;
     border-radius: 50%;
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: default;
+    flex: 0 0 auto;
 }
 
+/* 색 외 구분(P1-5): 성공 ✓ / 실패 ✕ / 진행 ▶ / 미실행 = 속이 빈 점선 원. 글리프는 CSS ::after (Font Awesome 6 Free) */
+.stage-dot.stage-success::after,
+.stage-dot.stage-failed::after,
+.stage-dot.stage-in_progress::after {
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    font-size: 8px;
+    line-height: 1;
+    -webkit-font-smoothing: antialiased;
+}
 .stage-dot.stage-success { background: var(--success); }
+.stage-dot.stage-success::after { content: "\f00c"; color: #fff; }
 .stage-dot.stage-in_progress { background: var(--warning); animation: pulse 1s infinite; }
+.stage-dot.stage-in_progress::after { content: "\f04b"; color: #1f2937; padding-left: 1px; }
 .stage-dot.stage-failed { background: var(--danger); }
-.stage-dot.stage-not_executed { background: var(--gray-300); }
+.stage-dot.stage-failed::after { content: "\f00d"; color: #fff; }
+.stage-dot.stage-not_executed { background: transparent; border: 2px dashed var(--gray-400); }
+[data-theme="dark"] .stage-dot.stage-success::after,
+[data-theme="dark"] .stage-dot.stage-failed::after { color: #0a111e; } /* 밝은 점(#34d399/#fb7185) 위 어두운 글리프 */
+
+@media (prefers-reduced-motion: reduce) {
+    .stage-dot.stage-in_progress { animation: none; }
+    .status-badge.status-running::before { animation: none; }
+}
 
 @keyframes pulse {
     0%, 100% { opacity: 1; }
@@ -379,7 +613,7 @@ body {
 }
 
 .stage-current {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     color: var(--gray-600);
     white-space: nowrap;
     overflow: hidden;
@@ -393,7 +627,7 @@ body {
 }
 
 .stage-label-running {
-    color: var(--warning);
+    color: var(--warning-text);
     animation: pulse 1.5s infinite;
 }
 
@@ -444,9 +678,9 @@ body {
 
 .qg-section-count {
     margin-left: auto;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--gray-500);
+    color: var(--gray-600);
     background: var(--gray-100);
     padding: 3px 10px;
     border-radius: 999px;
@@ -458,7 +692,7 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     font-weight: 700;
     color: var(--gray-700);
     padding: 12px 16px;
@@ -479,17 +713,18 @@ body {
     border-radius: 50%;
     background: var(--primary);
     color: #fff;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 700;
     flex-shrink: 0;
 }
 
-.qg-section:nth-of-type(1) .qg-section-title::before { background: #3b82f6; }
-.qg-section:nth-of-type(2) .qg-section-title::before { background: #8b5cf6; }
-.qg-section:nth-of-type(3) .qg-section-title::before { background: #f97316; }
+/* 번호 원 배경 — 흰 숫자 4.5:1 이상으로 보정 (구 #3b82f6 3.68 / #8b5cf6 4.23 / #f97316 2.80 → #2563eb 5.17 / #7c3aed 5.70 / #c2410c 5.18). 섹션 상단 띠·좌측 테두리는 비텍스트라 원색 유지 */
+.qg-section:nth-of-type(1) .qg-section-title::before { background: #2563eb; }
+.qg-section:nth-of-type(2) .qg-section-title::before { background: #7c3aed; }
+.qg-section:nth-of-type(3) .qg-section-title::before { background: #c2410c; }
 
 .qg-section-title i {
-    color: var(--gray-500);
+    color: var(--gray-600);
     font-size: 0.9rem;
 }
 
@@ -554,13 +789,13 @@ body {
 
 /* Section-matched number badge for default state */
 .qg-section:nth-of-type(1) .qg-step:not(.qg-step-active):not(.qg-step-done):not(.qg-step-fail) .qg-step-number {
-    background: #3b82f6;
+    background: #2563eb;
 }
 .qg-section:nth-of-type(2) .qg-step:not(.qg-step-active):not(.qg-step-done):not(.qg-step-fail) .qg-step-number {
-    background: #8b5cf6;
+    background: #7c3aed;
 }
 .qg-section:nth-of-type(3) .qg-step:not(.qg-step-active):not(.qg-step-done):not(.qg-step-fail) .qg-step-number {
-    background: #f97316;
+    background: #c2410c;
 }
 
 .qg-step:hover {
@@ -602,12 +837,12 @@ body {
     width: 22px;
     height: 22px;
     border-radius: 50%;
-    background: var(--gray-300);
+    background: #6b7280;           /* 구 var(--gray-300) #d1d5db 위 흰 숫자 1.5:1 → 4.83:1. 다크는 아래 override */
     color: white;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.7rem;
+    font-size: 0.8125rem;
     font-weight: 700;
     flex-shrink: 0;
 }
@@ -627,15 +862,16 @@ body {
     flex-shrink: 0;
 }
 
-.qg-step-done .qg-step-number { background: var(--success); }
+.qg-step-done .qg-step-number { background: #15803d; }   /* 흰 5.02:1 (구 --success #16a34a 3.30) */
 .qg-step-active .qg-step-number {
     background: var(--warning);
+    color: #1f2937;                                       /* 흰 글씨는 #f59e0b 위 2.15:1 → 어두운 글씨 7.8:1 */
     animation: pulse 1.6s infinite;
 }
 .qg-step-fail .qg-step-number { background: var(--danger); }
 
 .qg-step-body {
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     color: var(--gray-600);
     line-height: 1.7;
     word-break: break-word;
@@ -650,7 +886,8 @@ body {
     display: inline-block;
     padding: 2px 8px;
     border-radius: 4px;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
     font-weight: 500;
 }
 
@@ -675,12 +912,12 @@ body {
 }
 
 .btn-primary {
-    background: var(--primary);
+    background: var(--btn-primary-bg);
     color: white;
 }
 
 .btn-primary:hover {
-    background: var(--primary-hover);
+    background: var(--btn-primary-hover);
 }
 
 .btn-secondary {
@@ -694,17 +931,17 @@ body {
 }
 
 .btn-danger {
-    background: var(--danger);
+    background: var(--btn-danger-bg);
     color: white;
 }
 
 .btn-danger:hover {
-    background: #b91c1c;
+    background: var(--btn-danger-hover);
 }
 
 .btn-sm {
     padding: 4px 10px;
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
 }
 
 /* 비활성 버튼 — 커스텀 .btn 배경색이 브라우저 기본 회색 처리를 덮으므로 명시 지정.
@@ -713,8 +950,8 @@ body {
     opacity: 0.45;
     cursor: not-allowed;
 }
-.btn-primary:disabled:hover { background: var(--primary); }
-.btn-danger:disabled:hover { background: var(--danger); }
+.btn-primary:disabled:hover { background: var(--btn-primary-bg); }
+.btn-danger:disabled:hover { background: var(--btn-danger-bg); }
 .btn-secondary:disabled:hover { background: var(--gray-100); }
 
 .btn-full {
@@ -724,14 +961,14 @@ body {
 
 /* Field validation */
 .field-error {
-    color: var(--danger);
-    font-size: 0.8rem;
+    color: var(--danger-text);
+    font-size: 0.8125rem;
     margin-top: 4px;
 }
 
 .field-help {
     color: var(--gray-500);
-    font-size: 0.78rem;
+    font-size: 0.8125rem;
     margin-top: 2px;
 }
 
@@ -760,6 +997,7 @@ body {
 }
 
 .form-input:focus {
+    /* outline 은 끄되 키보드 포커스(:focus-visible)에서는 전역 링이 보이도록 :focus-visible 규칙에 맡긴다 */
     outline: none;
     border-color: var(--primary);
     box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
@@ -801,14 +1039,14 @@ body {
 }
 
 .select-item-meta {
-    font-size: 0.8rem;
-    color: var(--gray-400);
+    font-size: 0.8125rem;
+    color: var(--gray-500);       /* 구 gray-400: 라이트 흰 배경 2.54:1 */
     margin-left: 8px;
 }
 
 .select-item-check {
     margin-left: auto;
-    color: var(--primary);
+    color: var(--primary-text);
     opacity: 0;
     transition: opacity 0.15s;
 }
@@ -818,8 +1056,8 @@ body {
 }
 
 .form-error {
-    color: var(--danger);
-    font-size: 0.8rem;
+    color: var(--danger-text);
+    font-size: 0.8125rem;
     margin-top: 4px;
 }
 
@@ -852,7 +1090,7 @@ body {
 }
 
 .detail-label {
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     color: var(--gray-500);
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -889,7 +1127,7 @@ body {
 
 .error-msg {
     font-family: monospace;
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     color: var(--gray-600);
     max-width: 300px;
     overflow: hidden;
@@ -997,7 +1235,7 @@ body {
 }
 
 .metric-label {
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     color: var(--gray-500);
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -1011,21 +1249,21 @@ body {
 }
 
 .metric-sub {
-    font-size: 0.8rem;
-    color: var(--gray-400);
+    font-size: 0.8125rem;
+    color: var(--gray-500);       /* 구 gray-400: 라이트 흰 배경 2.54:1 */
     margin-top: 4px;
 }
 
-.text-success { color: var(--success); }
-.text-danger { color: var(--danger); }
-.text-warning { color: var(--warning); }
+.text-success { color: var(--success-text); }
+.text-danger { color: var(--danger-text); }
+.text-warning { color: var(--warning-text); }
 
 /* Triage Select */
 .triage-select {
     padding: 4px 8px;
     border: 1px solid var(--border-strong);
     border-radius: 4px;
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     background: var(--input-bg);
     color: var(--text);
     cursor: pointer;
@@ -1035,9 +1273,14 @@ body {
     outline: none;
     border-color: var(--primary);
 }
+.form-input:focus-visible,
+.triage-select:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 1px;
+}
 
 .triage-result {
-    font-size: 0.8rem;
+    font-size: 0.8125rem;
     padding: 2px 6px;
     border-radius: 4px;
 }
@@ -1047,6 +1290,140 @@ body {
 .text-muted { color: var(--gray-500); }
 .mono { font-family: monospace; }
 .float-right { float: right; }
+
+/* ============================================================
+   Base shell — templates/base.html 인라인 style 을 옮긴 규칙 (P2)
+   반응형(@media) 의 #qg-toast-container / #qg-global-notify-test 재배치 규칙보다 앞에 둬야 이긴다
+   (이전엔 인라인이라 모바일 재배치가 먹지 않았음 → 이제 의도대로 적용).
+   JS 가 style.display 로 토글하는 #qg-notify-banner / #qg-notify-guide / #qg-diag-result 의 display:none 은 인라인 유지.
+   ============================================================ */
+.sidebar-brand { color: inherit; text-decoration: none; display: block; }
+.nav-menu li.nav-admin-sep { margin-top: 24px; padding-top: 12px; border-top: 1px solid var(--gray-700); }
+.sidebar-footer-btn { margin-bottom: 12px; }
+
+#qg-toast-container {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 2000;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 360px;
+}
+
+/* OS 알림 권한 배너 (qg_notify.js updateBanner 가 display/배경/테두리/글자색을 인라인으로 덮어쓴다) */
+.qg-notify-banner {
+    background: var(--warn-bg);
+    border: 2px solid #f59e0b;
+    color: var(--warn-text);
+    padding: 12px 16px;
+    border-radius: 6px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    font-weight: 600;
+}
+.qg-notify-banner-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
+.qg-notify-banner-main { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.qg-notify-hint {
+    margin-left: auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 400;
+    font-size: 0.85em;
+    /* 구 opacity:0.8 은 글자 대비를 낮춰 제거 */
+}
+
+/* 우하단 고정 OS 알림 진단 클러스터 */
+#qg-global-notify-test {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    z-index: 1500;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-end;
+}
+.qg-notify-actions { display: flex; gap: 6px; align-items: center; }
+.qg-notify-test-btn {
+    background: #2563eb;
+    color: #fff;                  /* 5.17:1 */
+    border: none;
+    padding: 10px 14px;
+    border-radius: 24px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+.qg-notify-help-btn {
+    background: var(--surface);
+    color: #2563eb;               /* 흰 5.17:1 */
+    border: 1px solid currentColor;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.95rem;
+}
+[data-theme="dark"] .qg-notify-help-btn { color: #60a5fa; } /* surface #131d31 위 6.6:1 (#2563eb 는 3.3:1) */
+
+#qg-notify-guide {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 14px 16px;
+    max-width: 380px;
+    max-height: 500px;
+    overflow-y: auto;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+#qg-notify-guide ol { padding-left: 20px; margin: 6px 0; }
+#qg-notify-guide ul { padding-left: 16px; margin: 4px 0; }
+.qg-guide-title { font-weight: 700; font-size: 0.95rem; margin-bottom: 8px; color: var(--text); }
+.qg-guide-lead { color: var(--text-muted); font-size: 0.8125rem; margin-bottom: 10px; }
+.qg-guide-os { font-weight: 700; margin-top: 12px; color: var(--info-text); }
+.qg-guide-lead + .qg-guide-os { margin-top: 10px; }
+.qg-guide-note {
+    margin-top: 12px;
+    padding: 8px 10px;
+    background: var(--warn-bg);
+    border-radius: 6px;
+    font-size: 0.8125rem;
+    color: var(--warn-text);
+}
+.qg-guide-close-row { margin-top: 10px; text-align: right; }
+.qg-guide-close {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    padding: 4px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.8125rem;
+}
+#qg-diag-result {
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 10px 12px;
+    max-width: 360px;
+    max-height: 400px;
+    overflow-y: auto;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    white-space: pre-line;
+    font-family: ui-monospace, monospace;
+}
 
 /* ============================================================
    Responsive — 태블릿/모바일
@@ -1180,7 +1557,8 @@ body {
     }
 
     /* 우하단 OS 알림 진단 클러스터 — 화면 넘침 방지 */
-    #qg-global-notify-test { bottom: 12px; right: 12px; left: 12px; align-items: flex-end; }
+    #qg-global-notify-test { bottom: 12px; right: 12px; left: 12px; align-items: flex-end; pointer-events: none; }
+    #qg-global-notify-test > * { pointer-events: auto; }   /* 전폭 컨테이너가 하단 페이지네이션·버튼 클릭을 가로채지 않게 */
     #qg-notify-guide, #qg-diag-result { max-width: calc(100vw - 24px); }
 }
 
@@ -1227,6 +1605,9 @@ body {
 [data-theme="dark"] .status-pass    { background: rgba(34, 197, 94, 0.18);  color: #86efac; }
 [data-theme="dark"] .status-fail    { background: rgba(239, 68, 68, 0.18);  color: #fca5a5; }
 [data-theme="dark"] .status-running { background: rgba(59, 130, 246, 0.20); color: #93c5fd; }
+[data-theme="dark"] .status-pending { background: transparent; color: #cbd5e1; border-color: #94a3b8; }                      /* #cbd5e1 on #131d31 ≈ 10:1 */
+[data-theme="dark"] .status-queued  { background: rgba(168, 85, 247, 0.20); color: #d8b4fe; }                               /* ≈ 7.5:1 */
+[data-theme="dark"] .status-done    { background: rgba(148, 163, 184, 0.22); color: #e2e8f0; border-color: #64748b; }       /* ≈ 9:1 */
 .interval-input.htmx-request {
     opacity: 0.6;
 }
@@ -1250,7 +1631,7 @@ body {
     color: var(--text, #111827);
 }
 .admin-tabs a.active {
-    color: var(--primary, #2563eb);
+    color: var(--primary-text, #2563eb);
     border-bottom-color: var(--primary, #2563eb);
 }
 
@@ -1275,7 +1656,7 @@ body {
     color: var(--text, #111827);
 }
 .event-tab-btn.active {
-    color: var(--primary, #2563eb);
+    color: var(--primary-text, #2563eb);
     border-bottom-color: var(--primary, #2563eb);
 }
 /* 링크형 내부 탭 (서버 라우팅 ?tab= — 담당자 관리 API/UI) */
@@ -1316,7 +1697,7 @@ a.event-tab-btn {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.78rem;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-muted);
 }
@@ -1361,9 +1742,173 @@ a.event-tab-btn {
     font-weight: 700;
     margin-bottom: 3px;
 }
-.hw-tip-row { font-size: 0.78rem; }
+.hw-tip-row { font-size: 0.8125rem; }
 .hw-tip-dim { color: var(--text-muted); margin-top: 2px; }
 
 @media (max-width: 768px) {
     .hw-stage { height: clamp(320px, 52vh, 460px); }
 }
+
+/* ============================================================
+   P2 공통 컴포넌트 — 빈 상태 / 로딩 / 폴링 실패 / 스크린리더 전용
+   (다른 템플릿이 클래스명만 가져다 쓴다: 이름 고정)
+   ============================================================ */
+/* 스크린리더에만 읽히는 텍스트 (대시보드 index.html 의 로컬 정의와 동일 — 전역화) */
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* 빈 결과 안내 블록 — 아이콘은 <i class="fas fa-… empty-state-icon" aria-hidden="true"> */
+.empty-state {
+    text-align: center;
+    padding: 32px 16px;
+    color: var(--text-muted);          /* 라이트 5.2~5.9:1 / 다크 6.6:1 */
+}
+.empty-state-icon {
+    display: block;
+    margin-bottom: 10px;
+    font-size: 2rem;
+    line-height: 1;
+    color: var(--text-muted);
+    opacity: 0.8;                      /* 장식 아이콘(aria-hidden) — 텍스트 대비 요건 비대상 */
+}
+.empty-state-title {
+    margin: 0 0 4px;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
+}
+.empty-state-hint {
+    max-width: 44ch;
+    margin: 0 auto;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+/* htmx 요청 중 표시 — 기본 숨김, 요청 중(.htmx-request 가 자신이거나 조상일 때)만 노출.
+   스피너는 ::before(FA 6 fa-spinner), «불러오는 중…» 텍스트는 템플릿이 넣는다. */
+.loading-indicator {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8125rem;
+    color: var(--text-muted);
+}
+.htmx-request .loading-indicator,
+.htmx-request.loading-indicator { display: inline-flex; }
+.loading-indicator::before {
+    content: "\f110";
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    line-height: 1;
+    animation: qg-spin 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    .loading-indicator::before { animation: none; }
+}
+
+/* 폴링/갱신 실패 배너 — role="alert" 와 함께. 경고색 + 아이콘 + 텍스트(색만으로 구분하지 않음) */
+.poll-error {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border: 1px solid #fde68a;
+    border-radius: 6px;
+    background: var(--warn-bg);
+    color: var(--warn-text);           /* 라이트 6.67:1 / 다크 8.1:1 */
+    font-size: 0.875rem;
+    line-height: 1.5;
+}
+.poll-error[hidden] { display: none; }
+.poll-error::before {
+    content: "\f071";
+    font-family: "Font Awesome 6 Free";
+    font-weight: 900;
+    line-height: 1.5;
+    flex: none;
+}
+[data-theme="dark"] .poll-error { border-color: rgba(245, 158, 11, 0.32); }
+
+/* 입력 placeholder — 브라우저 기본(다크 입력 배경에서 대비 부족) 대신 토큰 */
+::placeholder { color: var(--text-muted); opacity: 1; }
+
+/* ── P2 대비 보정의 다크 override ── */
+[data-theme="dark"] .page-header h1 { background: linear-gradient(90deg, #818cf8 0%, #22d3ee 100%); -webkit-background-clip: text; background-clip: text; }
+[data-theme="dark"] .qg-step:not(.qg-step-active):not(.qg-step-done):not(.qg-step-fail) .qg-step-number { background: var(--gray-300); }  /* 섹션별 색 규칙(더 구체적)이 있으면 그쪽이 이김 */
+[data-theme="dark"] .qg-step-done .qg-step-number,
+[data-theme="dark"] .qg-step-active .qg-step-number,
+[data-theme="dark"] .qg-step-fail .qg-step-number { color: #0a111e; }  /* 밝은 점(#34d399/#fbbf24/#fb7185) 위 어두운 숫자 */
+[data-theme="dark"] .qg-step-done .qg-step-number { background: var(--success); }
+
+/* ── Skip 입력 다이얼로그 (static/js/skip_triage.js) — «원인» + «조치사항» 필수 입력 ──
+   전역 `* {margin:0}` 리셋이 <dialog> 의 UA margin:auto(가운데 정렬)를 지우므로 margin:auto 를 명시. 색은 모두 토큰. */
+.qg-skip-dialog {
+    margin: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 0;
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+.qg-skip-dialog::backdrop { background: rgba(15, 23, 42, 0.55); }
+.qg-skip-form { display: flex; flex-direction: column; max-height: calc(100vh - 48px); }
+.qg-skip-head { padding: 16px 20px 4px; }
+.qg-skip-head h2 { font-size: 1.1rem; color: var(--text); }
+.qg-skip-body { padding: 4px 20px 12px; overflow-y: auto; font-size: 0.9rem; line-height: 1.5; }
+.qg-skip-desc { color: var(--text-muted); margin: 4px 0 8px; }
+.qg-skip-bulk { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--info-bg); color: var(--info-text); font-weight: 600; }
+.qg-skip-target { margin: 6px 0; color: var(--text); word-break: break-word; overflow-wrap: anywhere; font-weight: 600; }
+.qg-skip-bulk[hidden], .qg-skip-target[hidden] { display: none; }
+.qg-skip-field { margin-top: 12px; }
+.qg-skip-label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.qg-skip-label-row label { font-weight: 700; color: var(--text); }
+.qg-skip-req { font-weight: 400; color: var(--danger-text); font-size: 0.8125rem; }
+.qg-skip-count { font-size: 0.8125rem; color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.qg-skip-count.is-over { color: var(--danger-text); font-weight: 700; }
+.qg-skip-hint { font-size: 0.8125rem; color: var(--text-muted); margin: 2px 0 4px; }
+.qg-skip-field textarea {
+    display: block; width: 100%; min-height: 84px; resize: vertical; padding: 8px 10px;
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    background: var(--input-bg); color: var(--text); font: inherit; font-size: 0.9rem; line-height: 1.5;
+}
+.qg-skip-field textarea[aria-invalid="true"] { border-color: var(--danger); }
+.qg-skip-err { margin: 4px 0 0; min-height: 0; font-size: 0.8125rem; font-weight: 600; color: var(--danger-text); }
+.qg-skip-err:empty { display: none; }
+.qg-skip-foot { padding: 12px 20px 16px; display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); }
+@media (max-width: 480px) {
+    .qg-skip-head, .qg-skip-body, .qg-skip-foot { padding-left: 14px; padding-right: 14px; }
+    .qg-skip-foot { flex-direction: column-reverse; }
+    .qg-skip-foot .btn { width: 100%; justify-content: center; }
+}
+
+/* ── 조치 후 재발생 (미 장애 판정 큐 · TAP Run 상세 · Error Log 공용) ──
+   조치(Skip + 조치사항)를 한 건이 조치 판정일 다음 날 이후 다시 실패. 색(경고 톤)만이 아니라 아이콘+텍스트 배지로 표시. */
+.recur-badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px;
+    border: 1px solid var(--warning); border-radius: 12px;
+    background: var(--warn-bg); color: var(--warn-text);
+    font-size: 0.8125rem; font-weight: 700; line-height: 1.4; white-space: nowrap;
+}
+.recur-prev { margin: 4px 0 0; font-size: 0.8125rem; line-height: 1.5; color: var(--text); }
+.recur-prev div { display: flex; gap: 6px; }
+.recur-prev dt { flex: none; min-width: 3.4em; color: var(--text-muted); font-weight: 700; }
+.recur-prev dd { margin: 0; min-width: 0; word-break: break-word; overflow-wrap: anywhere; white-space: pre-wrap; }
+.recur-details { margin-top: 4px; font-size: 0.8125rem; }
+.recur-details > summary { cursor: pointer; color: var(--primary-text); font-weight: 600; }
+.recur-note { color: var(--warn-text); font-size: 0.8125rem; font-weight: 700; margin-left: 6px; }
+.recur-card { border-left: 4px solid var(--warning); }
+.recur-none { color: var(--text-muted); }

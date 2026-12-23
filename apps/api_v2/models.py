@@ -26,6 +26,8 @@ KEY_PREFIX_LENGTH = 8
 KEY_SECRET_LENGTH = 32  # hex chars
 KEY_PLAINTEXT_FORMAT = "qgp_{prefix}_{secret}"
 DEFAULT_EXPIRY_DAYS = 90
+# AI Connect(MCP) 설치로 발급되는 키 이름 접두어 — 인증 단계에서 MCP 키를 싸게 걸러내는 데 쓴다.
+MCP_KEY_NAME_PREFIX = "MCP · "
 LAST_USED_WRITE_THROTTLE_SECS = 60
 
 
@@ -162,3 +164,41 @@ class ApiKey(models.Model):
 
     def has_scope(self, required: str) -> bool:
         return _scopes.has_scope(self.scopes or [], required)
+
+
+class McpConnection(models.Model):
+    """사용자별 'AI Connect (MCP)' 상태 (포털 `/accounts/mcp/`).
+
+    사용자가 [켜기] → [설치 명령 만들기] 로 1회용 설치 토큰을 만들고, 자기 PC 에서 설치 스크립트를 실행하면
+    그 시점에 이 사용자 소유 `ApiKey`(이름 `MCP · {username}`) 가 새로 발급돼 AI 도구(Claude/Cursor/Codex)에 등록된다.
+    평문 토큰/키는 저장하지 않는다 — 토큰은 SHA-256 해시(`token_hash`) 만, 키는 `ApiKey` 의 해시/prefix 만.
+    """
+
+    CLIENT_OS_CHOICES = (("unix", "macOS/Linux"), ("windows", "Windows"))
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="mcp_connection",
+    )
+    enabled = models.BooleanField(default=False)
+    api_key = models.ForeignKey(
+        ApiKey, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    token_hash = models.CharField(max_length=64, blank=True)
+    token_created_at = models.DateTimeField(null=True, blank=True)
+    token_expires_at = models.DateTimeField(null=True, blank=True)
+    token_used_at = models.DateTimeField(null=True, blank=True)
+    client_os = models.CharField(max_length=16, blank=True)
+    registered_at = models.DateTimeField(null=True, blank=True)
+    registered_clients = models.JSONField(default=list, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "api_v2_mcpconnection"
+
+    def __str__(self) -> str:
+        return f"MCP {self.user_id} enabled={self.enabled}"

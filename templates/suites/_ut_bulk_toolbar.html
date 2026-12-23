@@ -1,0 +1,14 @@
+{# 판정 큐 일괄 판정 도구줄 — 버튼은 form="ut-bulk-form" 로 같은 폼에 연결돼 카드마다 한 벌씩 둘 수 있다. primary 면 기존 id(ut-selected-count/ut-bulk-failure/ut-bulk-skip) 부여. #}
+<div class="ut-bulk-bar" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <span class="ut-selected-count text-muted" {% if primary %}id="ut-selected-count" {% endif %}style="font-size:0.85em">선택 0건</span>
+    <button type="submit" form="ut-bulk-form" name="verdict" value="failure" class="btn btn-sm btn-danger ut-bulk-failure"
+            {% if primary %}id="ut-bulk-failure" {% endif %}disabled
+            onclick="return qgBulkFailureReason(this);">
+        🔴 선택 일괄 장애
+    </button>
+    <button type="submit" form="ut-bulk-form" name="verdict" value="skip" class="btn btn-sm btn-secondary ut-bulk-skip"
+            {% if primary %}id="ut-bulk-skip" {% endif %}disabled
+            onclick="return qgBulkSkipReason(this);">
+        ⏭️ 선택 일괄 Skip
+    </button>
+</div>

@@ -84,6 +84,7 @@ urlpatterns = [
     path("robustness/", include("apps.robustness.urls")),
     path("logs/", include("apps.activitylog.urls")),
     path("visualization/", include("apps.visualization.urls")),
+    path("contact/", include("apps.contact.urls")),
 ]
 
 # runserver의 정적 핸들러는 /qg/static/을 기대하지만 프록시 요청은 /static/이다.

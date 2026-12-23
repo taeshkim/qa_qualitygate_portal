@@ -33,6 +33,11 @@ urlpatterns = [
     # API Key 관리 (admin 전체 보기)
     path("api-keys/admin/", views.api_key_admin_list, name="api_key_admin_list"),
     path("api-keys/admin/<uuid:pk>/revoke/", views.api_key_admin_revoke, name="api_key_admin_revoke"),
+    # AI Connect (MCP) (본인) — 모든 로그인 사용자(Viewer 포함)
+    path("mcp/", views.mcp_connect, name="mcp_connect"),
+    path("mcp/toggle/", views.mcp_toggle, name="mcp_toggle"),
+    path("mcp/setup/", views.mcp_setup_create, name="mcp_setup_create"),
+    path("mcp/status/", views.mcp_status, name="mcp_status"),
     # API Endpoint Owner (담당자 매핑) — view 는 apps/integrations/views.py 에
     path("api-owners/", int_views.api_owner_list, name="api_owner_list"),
     path("api-owners/new/", int_views.api_owner_create, name="api_owner_create"),

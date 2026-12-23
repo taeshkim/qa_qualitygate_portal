@@ -1,0 +1,20 @@
+{# 판정 큐 API 행의 장애/Skip 폼 — 컨텍스트: s(스텝 item), selected_suite_ids, pg #}
+<form action="{% url 'suites:job_step_triage' s.job_run.pk s.seq %}" method="post" style="display:inline"
+      data-skip-target="{{ s.name }}" onsubmit="return qgFailureReason(this, event);">
+    {% csrf_token %}
+    {% for sid in selected_suite_ids %}<input type="hidden" name="filter_suite" value="{{ sid }}">{% endfor %}<input type="hidden" name="page" value="{{ pg.page }}">
+    <input type="hidden" name="verdict" value="failure">
+    <input type="hidden" name="reason" value="">
+    <input type="hidden" name="next" value="queue">
+    <button type="submit" class="btn btn-sm btn-danger">🔴 장애</button>
+</form>
+<form action="{% url 'suites:job_step_triage' s.job_run.pk s.seq %}" method="post" style="display:inline"
+      data-skip-target="{{ s.name }}" onsubmit="return qgSkipReason(this, event);">
+    {% csrf_token %}
+    {% for sid in selected_suite_ids %}<input type="hidden" name="filter_suite" value="{{ sid }}">{% endfor %}<input type="hidden" name="page" value="{{ pg.page }}">
+    <input type="hidden" name="verdict" value="skip">
+    <input type="hidden" name="reason" value="">
+    <input type="hidden" name="action" value="">
+    <input type="hidden" name="next" value="queue">
+    <button type="submit" class="btn btn-sm btn-secondary">⏭️ Skip</button>
+</form>

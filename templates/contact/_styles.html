@@ -1,0 +1,83 @@
+{# Contact 공용 스타일 — 상태 배지 보조 색(주황 반려), 탭, 코멘트 스레드, 첨부 영역. 색은 모두 디자인 토큰(라이트/다크 자동). #}
+<style>
+.status-warning { background: #ffedd5; color: #9a3412; }
+[data-theme="dark"] .status-warning { background: rgba(249, 115, 22, 0.20); color: #fdba74; }
+
+.ct-tabs { display:flex; gap:6px; margin-bottom:14px; border-bottom:1px solid var(--gray-300); flex-wrap:wrap; }
+.ct-tab { padding:8px 16px; text-decoration:none; font-weight:600; margin-bottom:-1px; border-bottom:3px solid transparent; color:var(--gray-500); }
+.ct-tab:hover { color:var(--gray-800); }
+.ct-tab.active { color:var(--primary-text); border-bottom-color:var(--primary); }
+
+.ct-notice { margin:0 0 14px; font-size:0.88rem; color:var(--gray-500); }
+.ct-row-link { cursor:pointer; }
+.ct-row-link .ct-title a { color:var(--gray-800); text-decoration:none; font-weight:600; }
+.ct-row-link .ct-title a:hover { color:var(--primary-text); text-decoration:underline; }
+.ct-num { white-space:nowrap; color:var(--gray-500); font-variant-numeric:tabular-nums; }
+.ct-nowrap { white-space:nowrap; }
+.ct-edited { display:inline-block; margin-left:6px; padding:1px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; background:var(--surface-2); color:var(--gray-500); border:1px solid var(--border); }
+
+.ct-meta { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:0.86rem; color:var(--gray-500); margin:6px 0 14px; }
+.ct-meta strong { color:var(--gray-700); font-weight:600; }
+.ct-body { line-height:1.65; word-break:break-word; overflow-wrap:anywhere; color:var(--gray-800); }
+.ct-section-title { font-size:0.95rem; font-weight:700; color:var(--gray-700); margin:0 0 10px; }
+
+.ct-att { list-style:none; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:12px; }
+.ct-att li { display:flex; flex-direction:column; gap:6px; max-width:200px; }
+.ct-att img { max-width:200px; max-height:140px; object-fit:cover; border:1px solid var(--border); border-radius:6px; background:var(--surface-2); display:block; }
+.ct-att a.ct-att-link { font-size:0.84rem; color:var(--primary-text); text-decoration:none; word-break:break-all; }
+.ct-att a.ct-att-link:hover { text-decoration:underline; }
+.ct-att .ct-att-size { color:var(--gray-500); font-size:0.78rem; }
+
+.ct-thread { display:flex; flex-direction:column; gap:10px; margin-bottom:14px; }
+.ct-comment { border:1px solid var(--border); border-left:4px solid var(--gray-400); border-radius:6px; padding:10px 14px; background:var(--surface); }
+.ct-comment.handler { border-left-color:var(--primary); background:var(--info-bg); }
+.ct-comment-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:0.8rem; color:var(--gray-500); margin-bottom:4px; }
+.ct-comment-head .ct-who { font-weight:700; color:var(--gray-700); }
+.ct-comment.handler .ct-who { color:var(--primary-text); }
+.ct-comment-body { line-height:1.6; word-break:break-word; overflow-wrap:anywhere; color:var(--gray-800); }
+
+.ct-history { list-style:none; padding:0; margin:0; font-size:0.86rem; color:var(--gray-600); display:flex; flex-direction:column; gap:6px; }
+.ct-history li { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.ct-history time { color:var(--gray-500); font-size:0.8rem; }
+
+textarea.form-input { resize:vertical; font-family:inherit; line-height:1.5; }
+.ct-req { color:var(--danger); margin-left:2px; }
+.ct-hint { font-size:0.8rem; color:var(--gray-500); margin-top:4px; }
+.ct-msg { font-size:0.84rem; color:var(--danger); margin-top:6px; min-height:0; }
+.ct-msg:empty { display:none; }
+.ct-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+
+.ct-drop { border:2px dashed var(--border-strong); border-radius:8px; padding:16px; text-align:center; color:var(--gray-500); font-size:0.88rem; background:var(--surface); transition:border-color .15s, background .15s; }
+.ct-drop.is-over { border-color:var(--primary); background:var(--info-bg); }
+.ct-drop .btn { margin-top:8px; }
+.ct-files { list-style:none; padding:0; margin:10px 0 0; display:flex; flex-direction:column; gap:8px; }
+.ct-files li { display:flex; align-items:center; gap:10px; border:1px solid var(--border); border-radius:6px; padding:6px 10px; background:var(--surface); }
+.ct-files img { width:44px; height:44px; object-fit:cover; border-radius:4px; border:1px solid var(--border); flex:0 0 auto; }
+.ct-files .ct-file-icon { width:44px; height:44px; display:flex; align-items:center; justify-content:center; color:var(--gray-500); background:var(--surface-2); border-radius:4px; flex:0 0 auto; }
+.ct-files .ct-file-name { flex:1 1 auto; min-width:0; word-break:break-all; font-size:0.86rem; color:var(--gray-800); }
+.ct-files .ct-file-size { color:var(--gray-500); font-size:0.78rem; white-space:nowrap; }
+
+.ct-existing { list-style:none; padding:0; margin:0 0 10px; display:flex; flex-direction:column; gap:6px; }
+.ct-existing label { display:flex; gap:8px; align-items:center; font-size:0.86rem; cursor:pointer; margin:0; font-weight:400; }
+
+.ct-board-row { border:1px solid var(--border); border-radius:6px; margin-bottom:8px; background:var(--surface); }
+.ct-board-row summary { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:10px 14px; cursor:pointer; list-style:none; }
+.ct-board-row summary::-webkit-details-marker { display:none; }
+.ct-board-row summary::before { content:"\25B8"; color:var(--gray-500); }
+.ct-board-row[open] summary::before { content:"\25BE"; }
+.ct-board-row[open] summary { border-bottom:1px solid var(--border); }
+.ct-board-title { flex:1 1 240px; min-width:0; font-weight:600; color:var(--gray-800); word-break:break-word; }
+.ct-board-inner { padding:12px 16px; }
+
+.ct-filter { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.ct-pills { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+.ct-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 14px; border-radius:16px; text-decoration:none; font-size:0.88rem; font-weight:600; border:1px solid var(--gray-300); color:var(--gray-600); background:transparent; }
+.ct-pill:hover { border-color:var(--primary); color:var(--primary-text); }
+.ct-pill.active { background:var(--primary); border-color:var(--primary); color:#fff; }
+.ct-pill .n { font-variant-numeric:tabular-nums; opacity:.85; }
+
+@media (max-width: 768px) {
+    .ct-tab { padding:8px 10px; }
+    .ct-att img { max-width:100%; }
+}
+</style>

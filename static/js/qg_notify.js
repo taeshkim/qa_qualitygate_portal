@@ -202,6 +202,7 @@
         if (!btn || !label) return;
         if (!('Notification' in window)) {
             label.textContent = 'Notify N/A';
+            btn.setAttribute('data-tip', 'Notify N/A');
             btn.disabled = true;
             return;
         }
@@ -226,6 +227,7 @@
                 ? '클릭하면 OS 알림을 다시 켭니다.'
                 : '클릭하면 OS 알림 권한을 요청합니다. (탭이 뒤에 있어도 OS 알림 수신)';
         }
+        btn.setAttribute('data-tip', label.textContent);  // 접힌 사이드 메뉴의 툴팁
     }
 
     function requestPermission() {

@@ -192,10 +192,8 @@ def apply_verdict(job_run, verdict: str, user) -> dict:
     from django.utils import timezone
 
     changed = job_run.verdict != verdict  # 같은 값 재확정 시 followup 중복 방지용
-    job_run.verdict = verdict
-    job_run.triaged_by = user
-    job_run.triaged_at = timezone.now()
-    job_run.save(update_fields=["verdict", "triaged_by", "triaged_at"])
+    # Job.verdict + 그 Job 의 모든 실패 스텝 행에 같은 판정 기록 (스텝 단위 판정 모델과 정합)
+    job_run.apply_job_verdict(verdict, user, timezone.now())
     logger.info("Triage: job_run=%s verdict=%s by=%s", job_run.pk, verdict, user)
 
     try:
@@ -213,8 +211,70 @@ def apply_verdict(job_run, verdict: str, user) -> dict:
             "job_name": job_run.job.job_name if job_run.job else "?"}
 
 
+def notify_job_verdict_synced(job_run, old_verdict: str) -> None:
+    """스텝 단위 판정으로 Job.verdict 가 확정/변경됐을 때 Slack 원본 메시지 갱신 + 쓰레드 멘션.
+
+    포털 스텝 판정(``sync_verdict_from_steps``) 후 호출. Job.verdict 가 비어 있거나(아직 일부
+    스텝 미판정) 바뀌지 않았으면 아무것도 안 한다. 실패해도 판정 저장에는 영향 없음(경고 로그만).
+    """
+    if not job_run.verdict or job_run.verdict == old_verdict:
+        return
+    try:
+        update_suite_fail_message(job_run.suite_run)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Triage(step) chat.update 실패 (job_run=%s): %s", job_run.pk, exc)
+    try:
+        post_triage_followup(job_run.suite_run, job_run, job_run.verdict)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Triage(step) 쓰레드 멘션 실패 (job_run=%s): %s", job_run.pk, exc)
+
+
+def notify_jobs_verdict_synced_async(entries) -> dict:
+    """스텝 일괄 판정 후 Slack 갱신/멘션을 **데몬 스레드로** 처리 — 요청이 Slack 왕복에 막히지 않게.
+
+    ``entries`` = ``[(job_run, old_verdict), ...]`` (판정 저장 후의 job_run). 대상은 Job.verdict 가
+    채워졌고 ``old_verdict`` 에서 **실제로 바뀐** Job 만(일부 스텝 미판정/재확정 무변경 제외).
+    suite_run 별 chat.update 는 **1회로 dedupe**, 쓰레드 멘션(followup)은 바뀐 Job 마다 1회.
+    스레드에서 쓴 DB 연결은 끝에 닫는다(호출 스레드와 다를 때만 — 테스트의 동기 실행/인메모리 DB 보호).
+    반환: ``{"changed": 바뀐 Job 수, "suite_runs": chat.update 대상 run 수}``.
+    """
+    import threading
+
+    from django.db import connection
+
+    changed = [jr for jr, old in entries if jr.verdict and jr.verdict != old]
+    if not changed:
+        return {"changed": 0, "suite_runs": 0}
+    suite_runs = list({jr.suite_run_id: jr.suite_run for jr in changed}.values())  # run 별 dedupe
+    caller = threading.get_ident()
+
+    def _slack_work():
+        try:
+            for sr in suite_runs:
+                try:
+                    update_suite_fail_message(sr)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Triage(step bulk) chat.update 실패 (suite_run=%s): %s", sr.pk, exc)
+            for jr in changed:
+                try:
+                    post_triage_followup(jr.suite_run, jr, jr.verdict)
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Triage(step bulk) 쓰레드 멘션 실패 (job_run=%s): %s", jr.pk, exc)
+        finally:
+            if threading.get_ident() != caller:
+                connection.close()
+
+    threading.Thread(target=_slack_work, daemon=True).start()
+    return {"changed": len(changed), "suite_runs": len(suite_runs)}
+
+
 def apply_verdicts_bulk(job_runs, verdict: str, user) -> dict:
-    """여러 job_run 의 verdict 를 일괄 확정 — 포털 미판정 큐의 일괄 판정용.
+    """**[레거시 — 현재 호출부 없음]** 여러 job_run 의 verdict 를 일괄 확정 (구 Job 단위 일괄 판정).
+
+    스텝 단위 일괄 판정(``untriaged_bulk_triage`` step_keys)은 ``JobRunFailedStep.apply`` +
+    ``notify_jobs_verdict_synced_async`` 를 쓴다. 기존 테스트/외부 참조 호환을 위해 남겨 둠.
+
+    여러 job_run 의 verdict 를 일괄 확정 — 포털 미판정 큐의 일괄 판정용.
 
     `apply_verdict` 와 동일한 효과를 내되 규모에 맞게 조정:
     - **DB 저장은 동기** — 요청이 끝나면 큐에서 바로 사라진다.
@@ -237,10 +297,7 @@ def apply_verdicts_bulk(job_runs, verdict: str, user) -> dict:
     for jr in job_runs:
         if jr.verdict != verdict:
             changed_jobs.append(jr)
-        jr.verdict = verdict
-        jr.triaged_by = user
-        jr.triaged_at = now
-        jr.save(update_fields=["verdict", "triaged_by", "triaged_at"])
+        jr.apply_job_verdict(verdict, user, now)
     logger.info(
         "Triage bulk: %d job_run(s) verdict=%s by=%s (changed=%d)",
         len(job_runs), verdict, user, len(changed_jobs),

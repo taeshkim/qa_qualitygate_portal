@@ -28,4 +28,9 @@
        class="{% if admin_active_tab == 'portal_settings' %}active{% endif %}">
         <i class="fas fa-sliders-h"></i> 포털 설정
     </a>
+    <a href="{% url 'contact:admin_list' %}"
+       class="{% if admin_active_tab == 'contact' or request.resolver_match.app_name == 'contact' %}active{% endif %}">
+        <i class="fas fa-envelope-open-text"></i> Contact{% if contact_unhandled_count %}
+        <span class="status-badge status-fail" style="margin-left:6px;padding:1px 8px" title="미처리(접수·처리 중) {{ contact_unhandled_count }}건">{{ contact_unhandled_count }}</span>{% endif %}
+    </a>
 </nav>

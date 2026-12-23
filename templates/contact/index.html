@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Contact - Quality Gate Portal{% endblock %}
+
+{% block extra_head %}{% include "contact/_styles.html" %}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Contact · 개선·의견 접수</h1>
+</div>
+
+<p class="ct-notice">
+    QG Portal 에 바라는 개선점이나 의견, 불편한 점을 남겨 주세요. 접수와 처리 상황은 Slack 으로도 알려 드립니다.
+    Slack 에 등록된 이메일과 QG 계정이 연결되지 않으면 알림이 가지 않을 수 있습니다.
+</p>
+
+{% include "contact/_tabs.html" %}
+
+<div class="card">
+    <h2 class="card-title"><i class="fas fa-inbox"></i> 내가 올린 개선·의견{% if total_count %} <span class="text-muted" style="font-weight:400;font-size:0.85rem">({{ total_count }}건)</span>{% endif %}</h2>
+    {% if items %}
+    <div class="table-wrapper">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>번호</th>
+                    <th>분류</th>
+                    <th>제목</th>
+                    <th>상태</th>
+                    <th>접수일</th>
+                    <th>처리일</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                <tr class="ct-row-link" data-href="{% url 'contact:detail' item.pk %}">
+                    <td class="ct-num">#{{ item.id }}</td>
+                    <td class="ct-nowrap">{{ item.get_category_display }}</td>
+                    <td class="ct-title"><a href="{% url 'contact:detail' item.pk %}">{{ item.title }}</a>{% if item.is_edited %}<span class="ct-edited">수정됨</span>{% endif %}</td>
+                    <td>{% include "contact/_status_badge.html" %}</td>
+                    <td class="ct-nowrap">{{ item.created_at|date:"Y-m-d H:i" }}</td>
+                    <td class="ct-nowrap">{{ item.handled_at|date:"Y-m-d H:i"|default:"-" }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% include "contact/_pagination.html" %}
+    {% else %}
+    <p class="text-muted" style="margin:0">아직 올리신 개선·의견이 없습니다. 아래 양식으로 첫 의견을 남겨 주세요.</p>
+    {% endif %}
+</div>
+
+<div class="card" id="contact-new">
+    <h2 class="card-title"><i class="fas fa-pen"></i> 새로 접수하기</h2>
+
+    {% if form_error %}
+    <div class="alert alert-error" role="alert">{{ form_error }}{% if form.title or form.body %} 입력하신 내용은 그대로 두었습니다. 첨부 파일은 다시 골라 주세요.{% endif %}</div>
+    {% endif %}
+
+    <form method="post" action="{% url 'contact:create' %}" enctype="multipart/form-data"
+          data-cf data-max-files="{{ max_files|default:5 }}" data-max-mb="{{ max_file_mb|default:10 }}" autocomplete="off">
+        {% csrf_token %}
+
+        <div class="form-group">
+            <label>작성자</label>
+            <div style="font-size:0.9rem;color:var(--gray-700)">{{ author_label }}</div>
+            <div class="ct-hint">로그인한 계정으로 자동 기록됩니다.</div>
+        </div>
+
+        <div class="form-group">
+            <label for="ct-category">분류 <span class="ct-req">*</span></label>
+            <select id="ct-category" name="category" class="form-input" required data-cf-required>
+                <option value="" {% if not form.category %}selected{% endif %}>분류를 선택하세요</option>
+                {% for code, label in categories %}
+                <option value="{{ code }}" {% if form.category == code %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="form-group">
+            <label for="ct-title">제목 <span class="ct-req">*</span></label>
+            <input id="ct-title" type="text" name="title" class="form-input" maxlength="200" required data-cf-required
+                   value="{{ form.title }}" placeholder="한 줄로 요약해 주세요 (최대 200자)">
+        </div>
+
+        <div class="form-group">
+            <label for="ct-body">내용 <span class="ct-req">*</span></label>
+            <textarea id="ct-body" name="body" class="form-input" rows="8" maxlength="100000" required data-cf-required
+                      placeholder="상황, 기대하는 동작, 재현 방법 등을 자유롭게 적어 주세요.">{{ form.body }}</textarea>
+        </div>
+
+        <div class="form-group">
+            <label>첨부 (선택)</label>
+            {% include "contact/_file_picker.html" %}
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" data-cf-submit disabled><i class="fas fa-paper-plane"></i> 접수하기</button>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/contact_form.js' %}?v=20261216a"></script>
+<script>
+document.querySelectorAll('tr.ct-row-link[data-href]').forEach(function (tr) {
+    tr.addEventListener('click', function (e) {
+        if (e.target.closest('a')) return;
+        window.location.href = tr.getAttribute('data-href');
+    });
+});
+</script>
+{% endblock %}

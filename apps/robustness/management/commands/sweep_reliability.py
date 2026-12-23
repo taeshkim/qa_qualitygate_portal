@@ -101,6 +101,15 @@ class Command(BaseCommand):
         except Exception:
             logger.exception("API suite Jenkins sync failed")
 
+        # Weekly AI 분석 코멘트 — 방금 끝난 주차(목~수)의 api/ui 를 점유하고 분리된 백그라운드 프로세스로 생성.
+        # WEEKLY_AI_ENABLED=true 일 때만 동작하며 sweep 을 막지 않는다(예외는 내부에서도 삼키고, 여기서 한 번 더 격리).
+        try:
+            from apps.dashboard.weekly_ai import maybe_run_due
+            for kind, week in maybe_run_due():
+                self.stdout.write(f"weekly ai comment started: {kind} {week}")
+        except Exception:
+            logger.exception("weekly ai maybe_run_due failed")
+
         # Slack 알림은 데몬 스레드로 비동기 발송된다. 짧게 끝나는 cron 프로세스가 즉시
         # 종료되면 발송 중이던 알림(예: SUITE_RUN_STARTED/PASS/FAIL)이 잘릴 수 있어,
         # 메인 외 스레드가 끝나도록 잠깐 join 한다.
